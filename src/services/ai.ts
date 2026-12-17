@@ -1,6 +1,7 @@
 import { DigitalPerson, ConversationMessage, AliyunConfig } from '../types'
 import { RagService } from './rag'
 import { EmojiDescService } from './emojiDesc'
+import { DEFAULT_CHAT_MODEL } from './aliyun'
 
 interface ChatResponse {
   messages: Array<{
@@ -14,17 +15,16 @@ export class AiService {
   static async chat(
     person: DigitalPerson,
     context: ConversationMessage[],
-    config: any,
-    aliyunConfig?: AliyunConfig
+    config: AliyunConfig | undefined
   ): Promise<ChatResponse> {
-    const apiKey = (config.apiKey || '').trim()
-    if (!apiKey) {
-      throw new Error('未配置 API Key。请在设置页面填写 DeepSeek 的 API Key。')
+    if (!config?.apiKey?.trim()) {
+      throw new Error('未配置阿里云 API Key。请在设置页面填写阿里云百炼的 API Key。')
     }
+    const apiKey = config.apiKey.trim()
 
-    let apiUrl = (config.apiUrl || '').trim()
+    let apiUrl = (config?.endpoint || '').trim()
     if (!apiUrl) {
-      throw new Error('未配置 API 地址。')
+      throw new Error('未配置阿里云 Endpoint。')
     }
     apiUrl = apiUrl.replace(/\/+$/, '')
     const url = `${apiUrl}/chat/completions`
@@ -36,11 +36,11 @@ export class AiService {
     const recentContext = context.slice(-20)
 
     let ragBlock = ''
-    if (person.ragIndexedAt && aliyunConfig?.apiKey) {
+    if (person.ragIndexedAt && config.apiKey) {
       const lastUserMsg = [...context].reverse().find(m => m.role === 'user' && !m.isEmoji && !m.isImage)
       if (lastUserMsg && lastUserMsg.content.length >= 2) {
         try {
-          const chunks = await RagService.retrieve(person.id, lastUserMsg.content, aliyunConfig, 8)
+          const chunks = await RagService.retrieve(person.id, lastUserMsg.content, config, 8)
           if (chunks.length > 0) {
             ragBlock = `\n\n【相关历史记忆 - 仅供参考真实细节，绝不要原样照搬】\n${RagService.formatChunksForPrompt(chunks)}\n\n上面是从${person.name}的真实聊天记录里检索出的相关片段。如果对方问的事情在这些片段里出现过，你回复时要符合这些片段里的事实和细节；如果片段里没有，按事实档案处理。`
           }
@@ -116,7 +116,7 @@ ${imageList}
           'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify({
-          model: config.model || 'deepseek-chat',
+          model: config.chatModel || DEFAULT_CHAT_MODEL,
           messages,
           temperature: 0.9,
           max_tokens: 500
@@ -363,10 +363,15 @@ ${imageList}
     return item?.path
   }
 
-  static async proactiveChat(person: DigitalPerson, recentContext: ConversationMessage[], config: any): Promise<string> {
-    const apiKey = (config.apiKey || '').trim()
-    if (!apiKey) throw new Error('未配置 API Key')
-    const apiUrl = (config.apiUrl || '').replace(/\/+$/, '')
+  static async proactiveChat(
+    person: DigitalPerson,
+    recentContext: ConversationMessage[],
+    config: AliyunConfig | undefined
+  ): Promise<string> {
+    if (!config?.apiKey?.trim()) throw new Error('未配置阿里云 API Key')
+    const apiKey = config.apiKey.trim()
+    const apiUrl = (config?.endpoint || '').replace(/\/+$/, '')
+    if (!apiUrl) throw new Error('未配置阿里云 Endpoint')
     const url = `${apiUrl}/chat/completions`
 
     const styleBlock = person.stylePersona?.trim()
@@ -391,7 +396,7 @@ ${imageList}
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify({
-        model: config.model || 'deepseek-chat',
+        model: config.chatModel || DEFAULT_CHAT_MODEL,
         messages: [
           { role: 'system', content: systemPrompt },
           ...recentContext.slice(-10).map(m => ({

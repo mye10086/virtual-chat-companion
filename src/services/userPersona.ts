@@ -1,6 +1,7 @@
 import { ChatMessage, ApiConfig, ConversationMessage } from '../types'
 import { callLlm } from './facts'
 import { concurrentExecute } from './concurrent'
+import { DeepSeekThinkingMode } from './deepseek'
 
 export interface UserExtractProgress {
   currentBatch: number
@@ -38,6 +39,7 @@ export class UserPersonaService {
   ): Promise<string> {
     const batchSize = mode === 'fast' ? 200 : mode === 'deep' ? 100 : 50
     const batches = buildBatches(history, userName, batchSize)
+    const thinkingMode: DeepSeekThinkingMode = mode === 'fast' ? 'disabled' : 'enabled'
     if (batches.length === 0) return ''
 
     const batchSystem = `你是一个信息抽取助手。从聊天记录中抽取关于"${userName}"这个人的客观事实。注意：${userName}是和"${personName}"聊天的对面那个人。
@@ -68,7 +70,7 @@ export class UserPersonaService {
         const dates = batch.map(m => m.timestamp.slice(0, 10)).sort()
         const dateRange = dates.length > 1 ? `${dates[0]} ~ ${dates[dates.length - 1]}` : dates[0] || '未知'
         const userMsg = `以下是聊天记录第 ${i + 1}/${batches.length} 批（时间跨度：${dateRange}）：\n\n${formatBatch(batch)}\n\n请抽取关于"${userName}"的事实。`
-        const result = await callLlm(config, batchSystem, userMsg, signal)
+        const result = await callLlm(config, batchSystem, userMsg, signal, 1500, thinkingMode)
         if (result && !result.includes('无新事实')) {
           collected.push(result.trim())
         }
@@ -94,7 +96,7 @@ export class UserPersonaService {
 - 直接输出档案内容，不要加任何开头语或结尾语`
 
     const consolidateUserMsg = `以下是关于"${userName}"的多批抽取结果（带时间标记），请合并成完整时间线档案：\n\n${collected.join('\n\n---\n\n')}`
-    const consolidated = await callLlm(config, consolidateSystem, consolidateUserMsg, signal)
+    const consolidated = await callLlm(config, consolidateSystem, consolidateUserMsg, signal, 1500, thinkingMode)
     const trimmed = consolidated.trim()
     if (trimmed) return trimmed
     // 合并失败时降级为直接拼接（保留已有时间标记）

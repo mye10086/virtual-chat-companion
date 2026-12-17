@@ -80,8 +80,8 @@ function App() {
 
   const requestProactiveChat = useCallback((personId: string, automatic = false) => {
     const queue = messageQueueRef.current!
-    const apiConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
-    if (!apiConfig || proactivePendingRef.current.has(personId)) return
+    const aliyunConfig = settingsRef.current.aliyunConfig
+    if (!aliyunConfig?.apiKey.trim() || proactivePendingRef.current.has(personId)) return
 
     if (automatic) {
       const hasPendingReply = (userVersionsRef.current[personId] || 0) !== (handledVersionsRef.current[personId] || 0)
@@ -94,8 +94,8 @@ function App() {
     void queue.enqueue(personId, async () => {
       if ((personGenerationsRef.current[personId] || 0) !== generation) return
       const person = digitalPersonsRef.current.find(p => p.id === personId)
-      const currentConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
-      if (!person || !currentConfig) return
+      const currentConfig = settingsRef.current.aliyunConfig
+      if (!person || !currentConfig?.apiKey.trim()) return
 
       const startingUserVersion = userVersionsRef.current[personId] || 0
       try {
@@ -312,16 +312,13 @@ function App() {
       const currentConv = conversationsRef.current[personId] || []
 
       try {
-        const apiConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
-        if (!apiConfig) throw new Error('未配置可用的 API Key，请在设置页面启用一个已填 Key 的聊天接口')
+        const aliyunConfig = settingsRef.current.aliyunConfig
+        if (!aliyunConfig?.apiKey.trim()) {
+          throw new Error('未配置阿里云 API Key，请在设置页面填写阿里云百炼的 Key')
+        }
 
         const { AiService } = await import('./services/ai')
-        const reply = await AiService.chat(
-          person,
-          currentConv,
-          apiConfig,
-          settingsRef.current.aliyunConfig
-        )
+        const reply = await AiService.chat(person, currentConv, aliyunConfig)
         if ((personGenerationsRef.current[personId] || 0) !== generation) return
 
         const aiMsgs: ConversationMessage[] = reply.messages.map(bubble => ({

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { getPersonArtifactPaths, waitForPendingWrites } from './storage'
+import { getPersonArtifactPaths, normalizeSettings, waitForPendingWrites } from './storage'
+import { AppSettings } from '../types'
 
 describe('waitForPendingWrites', () => {
   it('does not finish until every queued write has completed', async () => {
@@ -22,6 +23,43 @@ describe('waitForPendingWrites', () => {
       Promise.resolve(),
       Promise.reject(error)
     ])).rejects.toThrow('磁盘不可写')
+  })
+})
+
+describe('normalizeSettings', () => {
+  it('migrates retired official DeepSeek models without losing keys or custom providers', () => {
+    const settings: AppSettings = {
+      activeDigitalPersonId: null,
+      apiConfigs: [
+        {
+          id: 'official', name: 'Official', apiUrl: 'https://api.deepseek.com',
+          apiKey: 'synthetic-key', model: 'deepseek-chat', isActive: true
+        },
+        {
+          id: 'custom', name: 'Custom', apiUrl: 'https://llm.example.com/v1',
+          apiKey: 'custom-key', model: 'deepseek-chat', isActive: true
+        }
+      ],
+      aliyunConfig: {
+        apiKey: 'synthetic-aliyun-key', endpoint: 'https://dashscope.example.com/v1',
+        embeddingModel: 'text-embedding-v4', visionModel: 'qwen-vl-plus'
+      }
+    }
+
+    const normalized = normalizeSettings(settings)
+    expect(normalized.apiConfigs[0]).toMatchObject({
+      apiKey: 'synthetic-key', model: 'deepseek-flash', isActive: true
+    })
+    expect(normalized.apiConfigs[1]).toMatchObject({
+      apiKey: 'custom-key', model: 'deepseek-chat', isActive: true
+    })
+    expect(normalized.apiConfigs.filter(config => config.apiUrl.includes('deepseek.com'))).toHaveLength(3)
+    expect(normalized.aliyunConfig).toMatchObject({
+      apiKey: 'synthetic-aliyun-key',
+      endpoint: 'https://dashscope.example.com/v1',
+      chatModel: 'qwen-plus-character'
+    })
+    expect(settings.apiConfigs[0].model).toBe('deepseek-chat')
   })
 })
 

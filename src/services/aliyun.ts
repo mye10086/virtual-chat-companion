@@ -1,6 +1,7 @@
 import { AliyunConfig } from '../types'
 
 const DEFAULT_ENDPOINT = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+export const DEFAULT_CHAT_MODEL = 'qwen-plus-character'
 const DEFAULT_EMBEDDING_MODEL = 'text-embedding-v4'
 const DEFAULT_VISION_MODEL = 'qwen-vl-plus'
 
@@ -8,6 +9,7 @@ export function getDefaultAliyunConfig(): AliyunConfig {
   return {
     apiKey: '',
     endpoint: DEFAULT_ENDPOINT,
+    chatModel: DEFAULT_CHAT_MODEL,
     embeddingModel: DEFAULT_EMBEDDING_MODEL,
     visionModel: DEFAULT_VISION_MODEL
   }

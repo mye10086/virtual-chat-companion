@@ -1,4 +1,6 @@
 import { DigitalPerson, AppSettings, ConversationMessage, EmojiItem } from '../types'
+import { getDefaultAliyunConfig } from './aliyun'
+import { DEFAULT_DEEPSEEK_MODEL } from './deepseek'
 
 const DIGITAL_PERSONS_KEY = 'virtual_chat_digital_persons'
 const SETTINGS_KEY = 'virtual_chat_settings'
@@ -128,7 +130,7 @@ const DEFAULT_SETTINGS: AppSettings = {
       name: 'DeepSeek (Key 1)',
       apiUrl: 'https://api.deepseek.com',
       apiKey: '',
-      model: 'deepseek-chat',
+      model: DEFAULT_DEEPSEEK_MODEL,
       isActive: false
     },
     {
@@ -136,7 +138,7 @@ const DEFAULT_SETTINGS: AppSettings = {
       name: 'DeepSeek (Key 2)',
       apiUrl: 'https://api.deepseek.com',
       apiKey: '',
-      model: 'deepseek-chat',
+      model: DEFAULT_DEEPSEEK_MODEL,
       isActive: false
     },
     {
@@ -144,11 +146,42 @@ const DEFAULT_SETTINGS: AppSettings = {
       name: 'DeepSeek (Key 3)',
       apiUrl: 'https://api.deepseek.com',
       apiKey: '',
-      model: 'deepseek-chat',
+      model: DEFAULT_DEEPSEEK_MODEL,
       isActive: false
     }
   ],
-  activeDigitalPersonId: null
+  activeDigitalPersonId: null,
+  aliyunConfig: getDefaultAliyunConfig()
+}
+
+export function normalizeSettings(settings: AppSettings): AppSettings {
+  const apiConfigs = (settings.apiConfigs || []).map(config => {
+    const isOfficialDeepSeek = config.apiUrl.includes('deepseek.com')
+    const needsModelMigration = !config.model || config.model === 'deepseek-chat' || config.model === 'deepseek-reasoner'
+    return isOfficialDeepSeek && needsModelMigration
+      ? { ...config, model: DEFAULT_DEEPSEEK_MODEL }
+      : { ...config }
+  })
+
+  while (apiConfigs.filter(config => config.apiUrl.includes('deepseek.com')).length < 3) {
+    apiConfigs.push({
+      id: `auto-ds-${Date.now()}-${apiConfigs.length}`,
+      name: `DeepSeek (Key ${apiConfigs.length + 1})`,
+      apiUrl: 'https://api.deepseek.com',
+      apiKey: '',
+      model: DEFAULT_DEEPSEEK_MODEL,
+      isActive: false
+    })
+  }
+
+  const aliyunDefaults = getDefaultAliyunConfig()
+  const aliyunConfig = {
+    ...aliyunDefaults,
+    ...settings.aliyunConfig,
+    chatModel: settings.aliyunConfig?.chatModel?.trim() || aliyunDefaults.chatModel
+  }
+
+  return { ...settings, apiConfigs, aliyunConfig }
 }
 
 export class StorageService {
@@ -164,21 +197,9 @@ export class StorageService {
 
   static async loadSettings(): Promise<AppSettings> {
     await ensureMigrated()
-    const settings = await readJson<AppSettings>(await getSettingsFile(), DEFAULT_SETTINGS)
-    // 确保至少有 3 个 DeepSeek 配置项，老用户自动补齐
-    let changed = false
-    while (settings.apiConfigs.filter(c => c.apiUrl.includes('deepseek.com')).length < 3) {
-      settings.apiConfigs.push({
-        id: `auto-ds-${Date.now()}-${settings.apiConfigs.length}`,
-        name: `DeepSeek (Key ${settings.apiConfigs.length + 1})`,
-        apiUrl: 'https://api.deepseek.com',
-        apiKey: '',
-        model: 'deepseek-chat',
-        isActive: false
-      })
-      changed = true
-    }
-    if (changed) {
+    const saved = await readJson<AppSettings>(await getSettingsFile(), DEFAULT_SETTINGS)
+    const settings = normalizeSettings(saved)
+    if (JSON.stringify(saved) !== JSON.stringify(settings)) {
       await writeJson(await getSettingsFile(), settings)
     }
     return settings

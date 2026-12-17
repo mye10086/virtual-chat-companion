@@ -64,6 +64,7 @@ export interface ApiConfig {
 export interface AliyunConfig {
   apiKey: string
   endpoint: string
+  chatModel?: string
   embeddingModel: string
   visionModel: string
 }

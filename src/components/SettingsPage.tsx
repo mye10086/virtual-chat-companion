@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AppSettings, ApiConfig, AliyunConfig } from '../types'
 import { getDefaultAliyunConfig } from '../services/aliyun'
+import { DEFAULT_DEEPSEEK_MODEL } from '../services/deepseek'
 
 function toLocalFileUrl(filePath: string): string {
   return `local-file:///${filePath.replace(/\\/g, '/')}`
@@ -25,7 +26,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
       name: '新接口',
       apiUrl: 'https://api.deepseek.com',
       apiKey: '',
-      model: 'deepseek-chat',
+      model: DEFAULT_DEEPSEEK_MODEL,
       isActive: apiConfigs.length === 0
     }
     setApiConfigs([...apiConfigs, newConfig])
@@ -68,7 +69,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
     <div className="settings-page">
       <div className="page-header">
         <h2>设置</h2>
-        <p>配置 API 接口和个人资料</p>
+        <p>阿里云负责角色聊天与记忆检索，DeepSeek 负责档案分析和图片识别</p>
       </div>
 
       <div className="settings-content">
@@ -160,7 +161,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
                   type="text"
                   value={config.model}
                   onChange={(e) => handleUpdateConfig(config.id, 'model', e.target.value)}
-                  placeholder="deepseek-chat"
+                  placeholder={DEFAULT_DEEPSEEK_MODEL}
                 />
               </div>
             </div>
@@ -177,7 +178,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
               <li>注册/登录账号（用手机号就行）</li>
               <li>在 API Keys 页面点击「创建 API Key」，复制 sk- 开头的密钥</li>
               <li>回到这里粘贴到上面的 API Key 输入框</li>
-              <li>新用户一般有免费额度，用完后按量付费（约 ¥1/百万 token）</li>
+              <li>默认模型为 deepseek-flash，具体额度与计费以官方页面为准</li>
             </ol>
           </div>
         )}
@@ -187,7 +188,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
             <line x1="12" y1="5" x2="12" y2="19" />
             <line x1="5" y1="12" x2="19" y2="12" />
           </svg>
-          添加聊天接口
+          添加 DeepSeek 分析接口
         </button>
 
         <div className="api-config-card" style={{ borderColor: '#1890ff', borderWidth: 2 }}>
@@ -205,7 +206,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
               >
                 ?
               </button>
-              <span style={{ fontSize: 12, color: '#999' }}>用于 RAG 向量检索 + 图片识别</span>
+              <span style={{ fontSize: 12, color: '#999' }}>用于角色聊天 + RAG 向量检索</span>
             </div>
           </div>
           <div className="api-config-body">
@@ -227,6 +228,16 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
                 placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
               />
               <span className="form-hint">百炼 OpenAI 兼容模式地址，一般不用改</span>
+            </div>
+            <div className="form-group">
+              <label>角色聊天模型</label>
+              <input
+                type="text"
+                value={aliyunConfig.chatModel || ''}
+                onChange={(e) => setAliyunConfig({ ...aliyunConfig, chatModel: e.target.value })}
+                placeholder="qwen-plus-character"
+              />
+              <span className="form-hint">用于实时聊天和主动聊天，默认 qwen-plus-character</span>
             </div>
             <div className="form-group">
               <label>Embedding 模型</label>
@@ -260,7 +271,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
               <li>登录阿里云账号（没有的话先注册，需实名）</li>
               <li>在 API-KEY 管理页面创建新的 API Key</li>
               <li>回到这里粘贴到上面的阿里云 API Key 输入框</li>
-              <li>Embedding 模型推荐 text-embedding-v3（¥0.0007/千 token），视觉模型推荐 qwen-vl-plus（¥0.008/千 token）</li>
+              <li>角色聊天默认使用 qwen-plus-character；图片识别已迁移到 DeepSeek</li>
             </ol>
           </div>
         )}
@@ -282,7 +293,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
               <line x1="12" y1="9" x2="12" y2="13" />
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
-            <span>未启用任何聊天接口，请至少启用一个并填写 API Key</span>
+            <span>未启用任何 DeepSeek 分析接口，档案分析和图片识别将不可用</span>
           </div>
         )}
         {activeConfigs.length > 1 && (

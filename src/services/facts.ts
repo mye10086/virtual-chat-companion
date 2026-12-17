@@ -1,5 +1,6 @@
 import { ChatMessage, ApiConfig } from '../types'
 import { concurrentExecute } from './concurrent'
+import { DEFAULT_DEEPSEEK_MODEL, DeepSeekThinkingMode, getDeepSeekThinkingParams } from './deepseek'
 
 export interface ExtractProgress {
   currentBatch: number
@@ -26,7 +27,14 @@ function formatBatch(batch: ChatMessage[]): string {
   return batch.map(m => `[${m.timestamp.slice(0, 10)}] ${m.senderName}: ${m.content}`).join('\n')
 }
 
-async function callLlm(config: ApiConfig, system: string, user: string, signal?: AbortSignal, maxTokens = 1500): Promise<string> {
+async function callLlm(
+  config: ApiConfig,
+  system: string,
+  user: string,
+  signal?: AbortSignal,
+  maxTokens = 1500,
+  thinkingMode: DeepSeekThinkingMode = 'disabled'
+): Promise<string> {
   const apiKey = (config.apiKey || '').trim()
   if (!apiKey) throw new Error('未配置 API Key')
   const apiUrl = (config.apiUrl || '').replace(/\/+$/, '')
@@ -39,13 +47,14 @@ async function callLlm(config: ApiConfig, system: string, user: string, signal?:
       'Authorization': `Bearer ${apiKey}`
     },
     body: JSON.stringify({
-      model: config.model || 'deepseek-chat',
+      model: config.model || DEFAULT_DEEPSEEK_MODEL,
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: user }
       ],
       temperature: 0.2,
-      max_tokens: maxTokens
+      max_tokens: maxTokens,
+      ...getDeepSeekThinkingParams(config, thinkingMode)
     }),
     signal
   })
@@ -71,6 +80,7 @@ export class FactsService {
   ): Promise<string> {
     const batchSize = mode === 'fast' ? 200 : mode === 'deep' ? 100 : 50
     const batches = buildBatches(history, batchSize)
+    const thinkingMode: DeepSeekThinkingMode = mode === 'fast' ? 'disabled' : 'enabled'
     if (batches.length === 0) return ''
 
     const batchSystem = `你是一个信息抽取助手。从聊天记录中抽取关于"${personName}"这个人的客观事实。
@@ -107,7 +117,7 @@ export class FactsService {
 ${formatBatch(batch)}\
 \
 请抽取关于"${personName}"的事实。`
-        const result = await callLlm(config, batchSystem, userMsg, signal)
+        const result = await callLlm(config, batchSystem, userMsg, signal, 1500, thinkingMode)
         if (result && !result.includes('无新事实')) {
           collected.push(result.trim())
         }
@@ -125,7 +135,7 @@ ${formatBatch(batch)}\
     if (collected.length === 0) return ''
     if (collected.length === 1) return collected[0]
 
-    return await this.consolidate(personName, collected, config, signal)
+    return await this.consolidate(personName, collected, config, signal, thinkingMode)
   }
 
   static async extractIncremental(
@@ -137,6 +147,7 @@ ${formatBatch(batch)}\
     onProgress?: (p: ExtractProgress) => void,
     signal?: AbortSignal
   ): Promise<string> {
+    const thinkingMode: DeepSeekThinkingMode = 'enabled'
     const since = new Date(sinceTimestamp).getTime()
     const newMessages = history.filter(m => {
       const t = new Date(m.timestamp).getTime()
@@ -179,7 +190,7 @@ ${formatBatch(batch)}\
 ${formatBatch(batch)}\
 \
 请抽取关于"${personName}"的新事实。`
-        const result = await callLlm(config, batchSystem, userMsg, signal)
+        const result = await callLlm(config, batchSystem, userMsg, signal, 1500, thinkingMode)
         if (result && !result.includes('无新事实')) {
           collected.push(result.trim())
         }
@@ -196,7 +207,7 @@ ${formatBatch(batch)}\
     if (collected.length === 0 && errors.length > 0) throw errors[0]
     if (collected.length === 0) return existingProfile
 
-    return await this.mergeWithExisting(personName, existingProfile, collected, config, signal)
+    return await this.mergeWithExisting(personName, existingProfile, collected, config, signal, thinkingMode)
   }
 
   private static async mergeWithExisting(
@@ -204,7 +215,8 @@ ${formatBatch(batch)}\
     existing: string,
     newPartials: string[],
     config: ApiConfig,
-    signal?: AbortSignal
+    signal: AbortSignal | undefined,
+    thinkingMode: DeepSeekThinkingMode
   ): Promise<string> {
     if (signal?.aborted) throw new Error('已取消')
 
@@ -231,7 +243,7 @@ ${newPartials.join('\
 \
 请输出合并后的完整时间线档案。`
 
-    const merged = await callLlm(config, mergeSystem, userMsg, signal, 8192)
+    const merged = await callLlm(config, mergeSystem, userMsg, signal, 8192, thinkingMode)
     const trimmed = merged.trim()
     if (trimmed) return trimmed
     return existing + '\
@@ -245,7 +257,8 @@ ${newPartials.join('\
     personName: string,
     partials: string[],
     config: ApiConfig,
-    signal?: AbortSignal
+    signal: AbortSignal | undefined,
+    thinkingMode: DeepSeekThinkingMode
   ): Promise<string> {
     if (signal?.aborted) throw new Error('已取消')
 
@@ -268,7 +281,7 @@ ${partials.join('\
 \
 ')}`
 
-    const consolidated = await callLlm(config, consolidateSystem, userMsg, signal, 8192)
+    const consolidated = await callLlm(config, consolidateSystem, userMsg, signal, 8192, thinkingMode)
     const trimmed = consolidated.trim()
     if (trimmed) return trimmed
     return partials.join('\
