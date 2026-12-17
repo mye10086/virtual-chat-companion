@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-electron/
+release/
+*.zip
+*.baiduyun.uploading.cfg
+temp_html_preview.txt
+.env
+.env.*
+*.log

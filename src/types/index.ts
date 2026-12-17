@@ -1,0 +1,90 @@
+export interface ChatMessage {
+  id: string
+  senderName: string
+  content: string
+  timestamp: string
+  isImage: boolean
+  imagePath?: string
+  isEmoji: boolean
+  emojiPath?: string
+  imageContext?: string
+}
+
+export type FactsProfileStatus = 'pending' | 'extracting' | 'ready' | 'failed' | 'skipped'
+
+export interface DigitalPerson {
+  id: string
+  name: string
+  avatarPath?: string
+  chatHistory: ChatMessage[]
+  styleDescription: string
+  createdAt: string
+  sourceFile: string
+  factsProfile?: string
+  factsProfileUpdatedAt?: string
+  factsProfileStatus?: FactsProfileStatus
+  factsProfileError?: string
+  stylePersona?: string
+  stylePersonaUpdatedAt?: string
+  stylePersonaStatus?: FactsProfileStatus
+  stylePersonaError?: string
+  ragIndexedAt?: string
+  ragChunkCount?: number
+  ragStatus?: FactsProfileStatus
+  ragError?: string
+  imageDescStatus?: FactsProfileStatus
+  imageDescUpdatedAt?: string
+  imageDescCount?: number
+  imageDescError?: string
+  emojiDescStatus?: FactsProfileStatus
+  emojiDescUpdatedAt?: string
+  emojiDescCount?: number
+  emojiDescError?: string
+  activeMode?: 'active' | 'normal' | 'quiet' | 'off'
+  userName?: string
+  userPersona?: string
+  userPersonaUpdatedAt?: string
+  userPersonaStatus?: FactsProfileStatus
+  userPersonaError?: string
+}
+
+export interface ApiConfig {
+  id: string
+  name: string
+  apiUrl: string
+  apiKey: string
+  model: string
+  isActive: boolean
+}
+
+export interface AliyunConfig {
+  apiKey: string
+  endpoint: string
+  embeddingModel: string
+  visionModel: string
+}
+
+export interface AppSettings {
+  apiConfigs: ApiConfig[]
+  activeDigitalPersonId: string | null
+  userAvatarPath?: string
+  aliyunConfig?: AliyunConfig
+}
+
+export interface EmojiItem {
+  id: string
+  path: string
+  filename: string
+  digitalPersonId: string
+}
+
+export interface ConversationMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  timestamp: string
+  isEmoji?: boolean
+  emojiPath?: string
+  isImage?: boolean
+  imagePath?: string
+}

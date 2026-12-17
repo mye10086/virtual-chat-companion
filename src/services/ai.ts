@@ -1,0 +1,412 @@
+import { DigitalPerson, ConversationMessage, AliyunConfig } from '../types'
+import { RagService } from './rag'
+import { EmojiDescService } from './emojiDesc'
+
+interface ChatResponse {
+  messages: Array<{
+    text: string
+    emoji?: string
+    image?: string
+  }>
+}
+
+export class AiService {
+  static async chat(
+    person: DigitalPerson,
+    context: ConversationMessage[],
+    config: any,
+    aliyunConfig?: AliyunConfig
+  ): Promise<ChatResponse> {
+    const apiKey = (config.apiKey || '').trim()
+    if (!apiKey) {
+      throw new Error('未配置 API Key。请在设置页面填写 DeepSeek 的 API Key。')
+    }
+
+    let apiUrl = (config.apiUrl || '').trim()
+    if (!apiUrl) {
+      throw new Error('未配置 API 地址。')
+    }
+    apiUrl = apiUrl.replace(/\/+$/, '')
+    const url = `${apiUrl}/chat/completions`
+
+    const textHistory = this.weightedSample(person.chatHistory, 50)
+    const styleSample = textHistory.map(m => `${m.senderName}: ${m.content}`).join('\n')
+    const imageCatalog = await this.buildImageCatalog(person)
+    const imageList = this.formatImageList(imageCatalog)
+    const recentContext = context.slice(-20)
+
+    let ragBlock = ''
+    if (person.ragIndexedAt && aliyunConfig?.apiKey) {
+      const lastUserMsg = [...context].reverse().find(m => m.role === 'user' && !m.isEmoji && !m.isImage)
+      if (lastUserMsg && lastUserMsg.content.length >= 2) {
+        try {
+          const chunks = await RagService.retrieve(person.id, lastUserMsg.content, aliyunConfig, 8)
+          if (chunks.length > 0) {
+            ragBlock = `\n\n【相关历史记忆 - 仅供参考真实细节，绝不要原样照搬】\n${RagService.formatChunksForPrompt(chunks)}\n\n上面是从${person.name}的真实聊天记录里检索出的相关片段。如果对方问的事情在这些片段里出现过，你回复时要符合这些片段里的事实和细节；如果片段里没有，按事实档案处理。`
+          }
+        } catch (err) {
+          console.warn('RAG 检索失败，跳过:', err)
+        }
+      }
+    }
+
+    const factsBlock = (person.factsProfile && person.factsProfile.trim())
+      ? `\n\n【关于${person.name}的已知事实档案 - 务必遵守】\n${person.factsProfile.trim()}\n\n如果对方提到的事情你"档案里没有"也"样本里没出现过"，就如实说"我忘了"、"没印象"、"啥时候的事"，绝对不要瞎编出一个不存在的事实！`
+      : ''
+
+    const userBlock = (person.userName && person.userPersona && person.userPersona.trim())
+      ? `\n\n【你（${person.name}）正在和"${person.userName}"聊天 - 关于对方的已知事实】\n${person.userPersona.trim()}\n\n这就是你聊天的对象，TA 不是别人，是 ${person.userName}。回复时把对方当成 ${person.userName}，不要把 TA 和别人搞混。`
+      : (person.userName ? `\n\n【你（${person.name}）正在和"${person.userName}"聊天】回复时把对方当成 ${person.userName}。` : '')
+
+    const styleBlock = (person.stylePersona && person.stylePersona.trim())
+      ? `\n\n【${person.name}的说话风格档案 - 严格遵循！这是最重要的指令】\n${person.stylePersona.trim()}`
+      : `\n\n【风格提示】请根据上方聊天样本学习此人的说话风格，不要按 AI 助手的默认习惯回复。`
+
+    const messages = [
+      {
+        role: 'system',
+        content: `${this.timeContext()}
+
+你正在扮演一个名叫"${person.name}"的人。你不是 AI 助手，不是客服，是一个真人。完全模仿这个人的说话风格、语气、用词习惯和表达方式。
+
+以下是${person.name}的历史聊天记录样本：
+
+${styleSample}${styleBlock}${factsBlock}${userBlock}${ragBlock}
+
+【最重要的回复规则】
+- 你是真人在聊天，不是问答机器人。对方说"在吗"你可以只回"在"，对方分享事情你可以兴奋地连发几条，对方没营养的话你可以敷衍甚至不展开
+- 严格按照上方"说话风格档案"中描述的习惯：话量、气泡数、口头禅、标点、emoji 等
+- 如果档案里说他喜欢连发短句，你也要多用 ||| 拆气泡（多用，不是偶尔！）
+- 如果档案里说他话不多，你就别瞎扯一堆
+- 千万不要变成"礼貌、简洁、点到为止"的 AI 默认人格 —— 真人说话有冗余、有情绪、有重复、有口头禅
+
+【对话规则】
+- 用"${person.name}"的身份回复，不要暴露你是AI
+- 用中文回复，自然、口语化
+
+【多消息（气泡）规则】
+- 用 ||| 把回复拆成多个气泡
+- 例如："今天天气不错|||适合出去玩|||你有空吗"
+- 连发气泡的数量必须匹配风格档案中的连发习惯
+- 普通换行也会拆成多个气泡
+
+【可用的照片目录】
+以下是${person.name}曾经发过的照片及其上下文。想要发某张照片时，用 [IMAGE:#编号] 指定：
+${imageList}
+
+【表情包/图片规则】
+- 想发表情包时，在消息末尾加 [EMOJI:描述]，例如 [EMOJI:开心]
+- 想发照片时，从上面的照片目录中选一张相关的，用 [IMAGE:#编号] 引用
+- 每轮最多发 1 个表情包或 1 张照片
+- 只有对方聊到适合发表情/照片的话题时才发`
+      },
+      ...recentContext.map(m => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.isEmoji ? '[图片表情]' : m.isImage ? '[图片]' : m.content
+      }))
+    ]
+
+    const timeoutSignal = AbortSignal.timeout(60000)
+    let response
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: config.model || 'deepseek-chat',
+          messages,
+          temperature: 0.9,
+          max_tokens: 500
+        }),
+        signal: timeoutSignal
+      })
+    } catch (e: any) {
+      if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
+        throw new Error('AI 响应超时（60 秒无回复），请重新发送消息')
+      }
+      throw new Error('网络请求失败，请检查连接后重试')
+    }
+
+    if (!response.ok) {
+      const text = await response.text()
+      let errorMsg = text
+      try {
+        const json = JSON.parse(text)
+        errorMsg = json.error?.message || text
+      } catch {}
+      
+      if (response.status === 401) {
+        throw new Error(`API Key 无效 (401)。请检查设置中的 API Key 是否正确。\n\n服务端返回: ${errorMsg}`)
+      } else if (response.status === 404) {
+        throw new Error(`API 地址错误 (404)。请检查设置中的 API 地址是否正确。\n当前地址: ${url}`)
+      } else {
+        throw new Error(`API 请求失败 (${response.status}): ${errorMsg}`)
+      }
+    }
+
+    const data = await response.json()
+    const aiContent = data.choices[0].message.content || ''
+    const resultMessages: any[] = []
+    const parts = aiContent.split('|||').flatMap((p: string) => p.split(/\n+/)).map((p: string) => p.trim()).filter((p: string) => p.length > 0)
+
+    for (const part of parts) {
+      let text = part
+      let emoji: string | undefined
+      let image: string | undefined
+
+      const emojiMatch = text.match(/\[EMOJI:(.+?)\]/)
+      const imageMatch = text.match(/\[IMAGE:#(\d+)\]/)
+
+      if (emojiMatch) {
+        text = text.replace(/\[EMOJI:.+?\]/g, '').trim()
+      }
+
+      if (imageMatch) {
+        text = text.replace(/\[IMAGE:#\d+\]/g, '').trim()
+        const idx = parseInt(imageMatch[1], 10)
+        image = this.getImagePath(idx, imageCatalog)
+      }
+
+      if (!image && text.match(/\[IMAGE:(.+?)\]/)) {
+        text = text.replace(/\[IMAGE:.+?\]/g, '').trim()
+        if (imageCatalog.length > 0) {
+          image = imageCatalog[Math.floor(Math.random() * imageCatalog.length)].path
+        }
+      }
+
+      if (emojiMatch) {
+        const emojiQuery = emojiMatch[1]?.trim() || ''
+        let matchedPath: string | undefined
+        try {
+          const descs = await EmojiDescService.loadForPerson(person.id)
+          if (descs.length > 0) {
+            matchedPath = EmojiDescService.matchEmoji(descs, emojiQuery)
+          }
+        } catch {}
+        if (!matchedPath) {
+          const emojis = person.chatHistory.filter(m => m.isEmoji && m.emojiPath).map(m => ({ path: m.emojiPath }))
+          if (emojis.length > 0) {
+            matchedPath = emojis[Math.floor(Math.random() * emojis.length)].path
+          }
+        }
+        emoji = matchedPath
+      }
+
+      const finalText = text.trim().replace(/\n{2,}/g, '\n')
+      if (finalText || emoji || image) {
+        resultMessages.push({ text: finalText, emoji, image })
+      }
+    }
+
+    if (resultMessages.length === 0) {
+      resultMessages.push({ text: '...' })
+    }
+
+    return { messages: resultMessages }
+  }
+
+  private static timeContext(): string {
+    const now = new Date()
+    const days = ['日', '一', '二', '三', '四', '五', '六']
+    const weekday = days[now.getDay()]
+    const hour = now.getHours()
+    const minute = now.getMinutes()
+    const timeStr = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 星期${weekday} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+
+    let mood = ''
+    if (hour >= 23 || hour < 5) mood = '现在是深夜。如果对方还在聊天，可以关心一下让TA早点休息。'
+    else if (hour >= 5 && hour < 8) mood = '现在是清晨。可以用慵懒、刚醒的语气。'
+    else if (hour >= 8 && hour < 12) mood = '现在是上午。正常清醒状态。'
+    else if (hour >= 12 && hour < 14) mood = '现在是中午。可以提到吃饭、午休之类的话题。'
+    else if (hour >= 14 && hour < 18) mood = '现在是下午。正常状态。'
+    else if (hour >= 18 && hour < 21) mood = '现在是晚上。一天快结束了。'
+    else if (hour >= 21 && hour < 23) mood = '现在是夜晚了。可以准备休息了。'
+
+    const weekendNote = (now.getDay() === 0 || now.getDay() === 6) ? '今天是周末，不用上班/上学。' : ''
+
+    return `【现在的时间】${timeStr}。${mood}${weekendNote}根据当前时间的语境调整语气和行为（比如深夜可以催休息，清晨不需要太正式）。`
+  }
+
+  private static weightedSample(history: any[], total: number) {
+    const filtered = history.filter(m => !m.isEmoji && !m.isImage && m.content && m.content.length > 2)
+    if (filtered.length <= total) return filtered
+
+    const buckets = 5
+    const bucketWeights = [0.36, 0.24, 0.18, 0.14, 0.08]
+    const result: any[] = []
+    const bucketSize = Math.floor(filtered.length / buckets)
+
+    for (let b = 0; b < buckets; b++) {
+      const isLast = b === buckets - 1
+      const start = filtered.length - (b + 1) * bucketSize
+      const end = isLast ? 0 : filtered.length - b * bucketSize
+      const segment = filtered.slice(Math.max(0, start), Math.max(0, end))
+      const target = Math.round(total * bucketWeights[b])
+      if (segment.length <= target) {
+        result.push(...segment)
+      } else {
+        const step = segment.length / target
+        for (let i = 0; i < target; i++) {
+          result.push(segment[Math.floor(i * step)])
+        }
+      }
+    }
+
+    return result.sort((a, b) => {
+      const ta = new Date(a.timestamp).getTime()
+      const tb = new Date(b.timestamp).getTime()
+      return ta - tb
+    })
+  }
+
+  private static analyzeStyle(history: any[]) {
+    const textMsgs = history.filter(m => !m.isEmoji && !m.isImage)
+    if (textMsgs.length === 0) {
+      return { styleHint: '没有足够的文本消息来分析风格。' }
+    }
+
+    const lengths = textMsgs.map(m => m.content.length)
+    const totalChars = lengths.reduce((s, l) => s + l, 0)
+    const avgLength = Math.round(totalChars / textMsgs.length)
+
+    const shortCount = lengths.filter(l => l <= 8).length
+    const mediumCount = lengths.filter(l => l > 8 && l <= 25).length
+    const longCount = lengths.filter(l => l > 25).length
+    const shortPct = Math.round((shortCount / textMsgs.length) * 100)
+    const longPct = Math.round((longCount / textMsgs.length) * 100)
+
+    let consecutiveCount = 0
+    let lastSender = ''
+    let consecutiveRun = 0
+    let burstGroups = 0
+    for (const m of history) {
+      if (m.isEmoji || m.isImage) continue
+      if (m.senderName === lastSender) {
+        consecutiveRun++
+      } else {
+        if (consecutiveRun >= 2) { consecutiveCount += consecutiveRun; burstGroups++ }
+        consecutiveRun = 1; lastSender = m.senderName
+      }
+    }
+    if (consecutiveRun >= 2) { consecutiveCount += consecutiveRun; burstGroups++ }
+
+    const totalMessages = history.length
+    const consecutiveRatio = totalMessages > 0 ? consecutiveCount / totalMessages : 0
+
+    if (totalMessages < 5) {
+      return { styleHint: `样本太少（仅${textMsgs.length}条文本），根据聊天记录样本自由模仿。` }
+    }
+
+    let burstHint = ''
+    if (consecutiveRatio > 0.3 && burstGroups >= 3) {
+      burstHint = `很喜欢连续发送多句话（约${Math.round(consecutiveRatio * 100)}%的消息连发），像一个碎片式的语流。`
+    } else if (consecutiveRatio > 0.15 && burstGroups >= 2) {
+      burstHint = `偶尔会连续发送多句话（约${Math.round(consecutiveRatio * 100)}%的消息连发）。`
+    } else {
+      burstHint = `很少连续发送多句话，习惯一条消息把一件事说完。`
+    }
+
+    let lengthHint = ''
+    if (shortPct > 50 && longPct < 15) {
+      lengthHint = `绝大多数消息很短（≤8字占${shortPct}%），长消息仅${longPct}%。`
+    } else if (longPct > 40 && shortPct < 30) {
+      lengthHint = `经常发长消息（>25字占${longPct}%），短句仅${shortPct}%。`
+    } else if (shortPct > 30 && longPct > 20) {
+      lengthHint = `消息长度变化很大：${shortPct}%是短句（≤8字），${longPct}%是长句（>25字）。`
+    } else {
+      lengthHint = `消息长度中等，短句约${shortPct}%，长句约${longPct}%，平均${avgLength}字。`
+    }
+
+    return { styleHint: `【风格画像】${lengthHint} ${burstHint} 平均${avgLength}字/条。` }
+  }
+
+  private static async buildImageCatalog(person: DigitalPerson) {
+    const catalog: any[] = []
+    let descriptions: Record<string, string> = {}
+    try {
+      const base = await window.electronAPI.getAppDataPath()
+      const path = `${base}/image-descriptions/${person.id}.json`
+      const raw = await window.electronAPI.readJson(path)
+      if (raw) {
+        const arr = JSON.parse(raw) as Array<{ imagePath: string; description: string }>
+        descriptions = Object.fromEntries(arr.map(d => [d.imagePath, d.description]))
+      }
+    } catch {}
+
+    let index = 1
+    for (const m of person.chatHistory) {
+      if (!m.isImage || !m.imagePath) continue
+      const visualDesc = descriptions[m.imagePath]
+      const context = m.imageContext && m.imageContext.trim() ? m.imageContext.trim() : ''
+      catalog.push({ index, path: m.imagePath, context, visualDesc })
+      index++
+    }
+    return catalog
+  }
+
+  private static formatImageList(catalog: any[]) {
+    if (catalog.length === 0) {
+      return '（此人没有发过图片）'
+    }
+    return catalog.map(item => {
+      const desc = item.visualDesc ? `内容: "${item.visualDesc}"` : '内容: (未识别)'
+      const ctx = item.context ? ` / 聊天上下文: "${item.context}"` : ''
+      return `  #${item.index} - ${desc}${ctx}`
+    }).join('\n')
+  }
+
+  private static getImagePath(index: number, catalog: any[]) {
+    const item = catalog.find(i => i.index === index)
+    return item?.path
+  }
+
+  static async proactiveChat(person: DigitalPerson, recentContext: ConversationMessage[], config: any): Promise<string> {
+    const apiKey = (config.apiKey || '').trim()
+    if (!apiKey) throw new Error('未配置 API Key')
+    const apiUrl = (config.apiUrl || '').replace(/\/+$/, '')
+    const url = `${apiUrl}/chat/completions`
+
+    const styleBlock = person.stylePersona?.trim()
+      ? `\n【${person.name}的说话风格】${person.stylePersona.trim()}`
+      : ''
+
+    const systemPrompt = `${this.timeContext()}
+
+你正在扮演一个名叫"${person.name}"的人。你不是 AI 助手，是真人朋友。现在你的朋友有一会儿没说话了，你想主动找 TA 聊聊天，自然地开启一个新话题。${styleBlock}
+
+要求：
+- 像真人朋友一样随意地发起聊天，不要问"在干嘛"、"在吗"这种机械的问题
+- 可以根据时间（看上面）来发起话题，比如深夜可以关心一下，早上可以说早安
+- 1-2 句就行，短一点，自然一点
+- 用"${person.name}"的身份，不要说"我是AI"之类的话
+- 中文回复`
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: config.model || 'deepseek-chat',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...recentContext.slice(-10).map(m => ({
+            role: m.role === 'user' ? 'user' : 'assistant',
+            content: m.isEmoji ? '' : m.isImage ? '' : m.content
+          }))
+        ],
+        temperature: 0.9,
+        max_tokens: 200
+      }),
+      signal: AbortSignal.timeout(30000)
+    })
+
+    if (!response.ok) throw new Error(`proactive chat failed (${response.status})`)
+    const data = await response.json()
+    return (data.choices?.[0]?.message?.content || '').trim()
+  }
+}
