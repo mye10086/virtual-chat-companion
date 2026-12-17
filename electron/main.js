@@ -1,6 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog, protocol, net } = require('electron')
-const path = require('path')
-const fs = require('fs')
+import { app, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
+import path from 'path'
+import fs from 'fs'
+import { spawn } from 'child_process'
+import { parseWechatMsgJson, combineWechatMsgImports } from './wechatMsgImport'
 
 const CUSTOM_USER_DATA = 'G:/test2-data'
 
@@ -56,7 +58,75 @@ app.setPath('userData', CUSTOM_USER_DATA)
 
 let mainWindow = null
 let forceQuit = false
+let activeWechatExport = null
 const isDev = !app.isPackaged
+
+function resolveWechatExporter() {
+  const candidates = [
+    process.env.WECHATMSG_EXPORTER_ROOT,
+    app.isPackaged ? path.join(process.resourcesPath, 'wechatmsg-exporter') : null,
+    path.resolve(process.cwd(), '../WeChatMsg-4x-GUI'),
+    path.resolve(__dirname, '../../WeChatMsg-4x-GUI')
+  ].filter(Boolean)
+
+  for (const root of candidates) {
+    const script = path.join(root, 'wx4_gui.py')
+    const python = process.platform === 'win32'
+      ? path.join(root, '.venv', 'Scripts', 'python.exe')
+      : path.join(root, '.venv', 'bin', 'python')
+    if (fs.existsSync(script) && fs.existsSync(python)) {
+      return { root, script, python }
+    }
+  }
+
+  throw new Error('未找到 WeChatMsg 导出器或其 Python 环境，请先完成导出器配置。')
+}
+
+function readExportManifest(taskDir) {
+  const manifestPath = path.join(taskDir, 'vcc-result.json')
+  if (!fs.existsSync(manifestPath)) return null
+  try {
+    return JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
+  } catch {
+    return null
+  }
+}
+
+function waitForExportManifest(taskDir, child) {
+  return new Promise((resolve, reject) => {
+    let exited = false
+    let exitCode = null
+    let settled = false
+
+    const finish = (callback, value) => {
+      if (settled) return
+      settled = true
+      clearInterval(timer)
+      callback(value)
+    }
+
+    const check = () => {
+      const manifest = readExportManifest(taskDir)
+      if (manifest) {
+        finish(resolve, manifest)
+      } else if (exited) {
+        finish(resolve, {
+          status: exitCode === 0 ? 'cancelled' : 'error',
+          error: exitCode === 0 ? null : `导出器异常退出（代码 ${exitCode}）`
+        })
+      }
+    }
+
+    const timer = setInterval(check, 400)
+    child.once('error', error => finish(reject, error))
+    child.once('exit', code => {
+      exited = true
+      exitCode = code
+      setTimeout(check, 100)
+    })
+    check()
+  })
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -108,6 +178,12 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
+  }
+})
+
+app.on('before-quit', () => {
+  if (activeWechatExport?.child && !activeWechatExport.child.killed) {
+    activeWechatExport.child.kill()
   }
 })
 
@@ -283,6 +359,66 @@ function scanEmojis(baseDir) {
   }
   return emojis
 }
+
+ipcMain.handle('start-wechat-export', async () => {
+  if (activeWechatExport) {
+    return { type: 'error', error: '已有一个微信导出任务正在进行，请先完成或关闭导出窗口。' }
+  }
+
+  let taskDir = null
+  try {
+    const exporter = resolveWechatExporter()
+    const importRoot = path.join(app.getPath('userData'), 'imports')
+    fs.mkdirSync(importRoot, { recursive: true })
+    taskDir = fs.mkdtempSync(path.join(importRoot, 'wechat-'))
+
+    const child = spawn(exporter.python, [exporter.script, '--vcc-task-dir', taskDir], {
+      cwd: exporter.root,
+      stdio: 'ignore',
+      windowsHide: false
+    })
+    activeWechatExport = { child, taskDir }
+
+    const manifest = await waitForExportManifest(taskDir, child)
+    if (manifest.status === 'cancelled') return { type: 'cancelled' }
+    if (manifest.status !== 'success') {
+      return { type: 'error', error: manifest.error || '微信记录导出失败。' }
+    }
+    if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+      return { type: 'error', error: '导出器没有返回可导入的 JSON 文件。' }
+    }
+
+    const taskRoot = path.resolve(taskDir)
+    const imports = manifest.files.map(relativePath => {
+      if (typeof relativePath !== 'string') throw new Error('导出结果文件路径无效。')
+      const filePath = path.resolve(taskRoot, relativePath)
+      if (!filePath.startsWith(taskRoot + path.sep) || !fs.existsSync(filePath)) {
+        throw new Error('导出结果包含无效或越界文件路径。')
+      }
+      return parseWechatMsgJson(fs.readFileSync(filePath, 'utf-8'))
+    })
+    const combined = combineWechatMsgImports(imports)
+    if (combined.messages.length === 0) {
+      return { type: 'error', error: '导出文件中没有可导入的聊天记录。' }
+    }
+
+    return {
+      type: 'success',
+      ...combined,
+      extractedEmojis: [],
+      dirPath: taskDir,
+      source: 'wechatmsg-4x'
+    }
+  } catch (err) {
+    return { type: 'error', error: '自动导入失败: ' + (err instanceof Error ? err.message : '未知错误') }
+  } finally {
+    if (taskDir && activeWechatExport?.taskDir === taskDir) activeWechatExport = null
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  }
+})
 
 ipcMain.handle('select-wechat-data-dir', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {

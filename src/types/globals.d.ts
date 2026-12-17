@@ -4,6 +4,7 @@ declare global {
   interface Window {
     electronAPI: {
       selectWeChatDataDir: () => Promise<any>
+      startWechatExport: () => Promise<any>
       getAppDataPath: () => Promise<string>
       saveJson: (filePath: string, data: string) => Promise<boolean>
       readJson: (filePath: string) => Promise<string | null>

@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { DigitalPerson } from '../types'
+import { ChatMessage, DigitalPerson } from '../types'
 import { StorageService } from '../services/storage'
 import { FactsService } from '../services/facts'
 import { StyleService } from '../services/style'
@@ -14,7 +14,7 @@ interface ImportPageProps {
   onExtractingChange?: (extracting: boolean) => void
 }
 
-type ImportStep = 'select' | 'parsing' | 'select-person' | 'extracting' | 'done'
+type ImportStep = 'select' | 'exporting' | 'parsing' | 'select-person' | 'extracting' | 'done'
 type ImportMode = 'create' | 'update'
 
 interface AnalysisOption {
@@ -42,12 +42,10 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
   const [step, setStep] = useState<ImportStep>('select')
   const [updateTargetId, setUpdateTargetId] = useState<string>('')
   const [parsedData, setParsedData] = useState<{
-    messages: Array<{
-      id: string; senderName: string; content: string; timestamp: string
-      isImage: boolean; imagePath?: string; isEmoji: boolean; emojiPath?: string; imageContext?: string
-    }>
+    messages: ChatMessage[]
     participants: string[]; participantAvatars: Record<string, string>
     extractedEmojis: Array<{ id: string; path: string; filename: string }>; dirPath: string
+    selfNames: string[]
   } | null>(null)
   const [selectedPerson, setSelectedPerson] = useState<string>('')
   const [userName, setUserName] = useState<string>('')
@@ -64,6 +62,27 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
   const abortControllerRef = useRef<AbortController | null>(null)
   const [phaseProgress, setPhaseProgress] = useState<Record<string, { current: number; total: number; status: string }>>({})
 
+  const applyImportResult = async (result: any) => {
+    if (!result.messages || !result.participants || result.participants.length === 0) {
+      setError('未能解析出聊天记录，请确认导出格式正确。')
+      setStep('select')
+      return
+    }
+    const selfNames = Array.isArray(result.selfNames) ? result.selfNames : []
+    setParsedData({
+      messages: result.messages, participants: result.participants,
+      participantAvatars: result.participantAvatars || {},
+      extractedEmojis: result.extractedEmojis || [], dirPath: result.dirPath,
+      selfNames
+    })
+    setSelectedPerson('')
+    setPersonName('')
+    setUserName(selfNames[0] || '')
+    const st = await StorageService.loadSettings()
+    setDsKeyCount(st.apiConfigs.filter(c => c.isActive && c.apiKey.trim()).length)
+    setStep('select-person')
+  }
+
   const handleSelectDir = async () => {
     try {
       setError('')
@@ -71,21 +90,23 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
       const result = await window.electronAPI.selectWeChatDataDir()
       if (!result) { setStep('select'); return }
       if (result.type === 'error') { setError(result.error || '解析失败'); setStep('select'); return }
-      if (!result.messages || !result.participants || result.participants.length === 0) {
-        setError('未能解析出聊天记录，请确认目录格式正确。')
-        setStep('select'); return
-      }
-      setParsedData({
-        messages: result.messages, participants: result.participants,
-        participantAvatars: result.participantAvatars || {},
-        extractedEmojis: result.extractedEmojis || [], dirPath: result.dirPath
-      })
-      // Load available API keys for quota display
-      const st = await StorageService.loadSettings()
-      setDsKeyCount(st.apiConfigs.filter(c => c.isActive && c.apiKey.trim()).length)
-      setStep('select-person')
+      await applyImportResult(result)
     } catch (err) {
       setError('解析失败: ' + (err instanceof Error ? err.message : '未知错误'))
+      setStep('select')
+    }
+  }
+
+  const handleStartExport = async () => {
+    try {
+      setError('')
+      setStep('exporting')
+      const result = await window.electronAPI.startWechatExport()
+      if (!result || result.type === 'cancelled') { setStep('select'); return }
+      if (result.type === 'error') { setError(result.error || '自动导入失败'); setStep('select'); return }
+      await applyImportResult(result)
+    } catch (err) {
+      setError('自动导入失败: ' + (err instanceof Error ? err.message : '未知错误'))
       setStep('select')
     }
   }
@@ -93,6 +114,11 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
   const handlePersonChange = (val: string) => {
     setSelectedPerson(val)
     if (parsedData) {
+      const knownSelf = parsedData.selfNames.find(name => name !== val)
+      if (knownSelf) {
+        setUserName(knownSelf)
+        return
+      }
       const others = parsedData.participants.filter(p => p !== val)
       if (others.length > 0) {
         const counts = others.map(p => ({ name: p, count: parsedData.messages.filter(m => m.senderName === p).length }))
@@ -385,7 +411,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
     <div className="import-page">
       <div className="page-header">
         <h2>导入聊天记录</h2>
-        <p>选择 WeChatMsg 导出的数据目录{importMode === 'update' ? '，更新已有数字人' : '来创建数字人'}</p>
+        <p>从微信自动导入，或选择旧版 WeFlow 数据目录{importMode === 'update' ? '来更新已有数字人' : '来创建数字人'}</p>
       </div>
 
       {error && (
@@ -445,16 +471,34 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
           <div style={{ textAlign: 'center', paddingTop: 8 }}>
             <div className="import-icon">
               <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" />
+                <path d="M8 9h8M8 13h5" />
               </svg>
             </div>
-            <h3>选择数据目录</h3>
-            <p className="hint">目录中应包含 texts/、Emojis/、Images/ 等文件夹</p>
-            <button className="btn-primary" onClick={handleSelectDir}
+            <h3>从微信自动导入</h3>
+            <p className="hint">打开导出器，选择会话和日期；完成后聊天记录会自动回到这里</p>
+            <button className="btn-primary" onClick={handleStartExport}
               disabled={importMode === 'update' && !updateTargetId}>
-              选择目录
+              打开微信导出器
             </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '20px 0 14px', color: '#aaa', fontSize: 12 }}>
+              <span style={{ flex: 1, height: 1, background: '#eee' }} />旧版 WeFlow 数据<span style={{ flex: 1, height: 1, background: '#eee' }} />
+            </div>
+            <button className="btn-secondary" onClick={handleSelectDir}
+              disabled={importMode === 'update' && !updateTargetId}>
+              选择数据目录
+            </button>
+            <p className="hint" style={{ marginTop: 8 }}>适用于包含 texts/、Emojis/、Images/ 的旧导出目录</p>
           </div>
+        </div>
+      )}
+
+      {step === 'exporting' && (
+        <div className="import-card" style={{ maxWidth: 520 }}>
+          <div className="loading-spinner" />
+          <h3>等待微信导出</h3>
+          <p className="hint">请在导出窗口中选择账号、会话和日期，然后点击“开始导出”</p>
+          <p className="hint">成功后此页面会自动继续；直接关闭导出窗口则取消</p>
         </div>
       )}
 

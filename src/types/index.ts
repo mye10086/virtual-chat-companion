@@ -8,6 +8,10 @@ export interface ChatMessage {
   isEmoji: boolean
   emojiPath?: string
   imageContext?: string
+  isSender?: boolean
+  senderWxid?: string
+  messageType?: string
+  sessionId?: string
 }
 
 export type FactsProfileStatus = 'pending' | 'extracting' | 'ready' | 'failed' | 'skipped'

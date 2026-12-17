@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('electronAPI', {
   selectWeChatDataDir: () => ipcRenderer.invoke('select-wechat-data-dir'),
+  startWechatExport: () => ipcRenderer.invoke('start-wechat-export'),
   getAppDataPath: () => ipcRenderer.invoke('get-app-data-path'),
   saveJson: (filePath, data) => ipcRenderer.invoke('save-json', filePath, data),
   readJson: (filePath) => ipcRenderer.invoke('read-json', filePath),
