@@ -144,13 +144,6 @@ function createWindow() {
     if (!forceQuit) {
       e.preventDefault()
       mainWindow.webContents.send('before-close')
-      // 兜底：5 秒后如果渲染进程没响应，强制关闭
-      setTimeout(() => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          forceQuit = true
-          mainWindow.close()
-        }
-      }, 5000)
     }
   })
 

@@ -4,7 +4,7 @@ import Sidebar from './components/Sidebar'
 import ChatWindow from './components/ChatWindow'
 import SettingsPage from './components/SettingsPage'
 import ImportPage from './components/ImportPage'
-import { StorageService } from './services/storage'
+import { StorageService, waitForPendingWrites } from './services/storage'
 import { UserPersonaService } from './services/userPersona'
 import { KeyedSerialQueue } from './services/keyedSerialQueue'
 import { appendToConversation } from './services/conversation'
@@ -146,42 +146,63 @@ function App() {
     }
   }, [isAiTyping, activePersonId, activePerson?.activeMode, conversations, requestProactiveChat])
 
-  const handleCloseWithUpdate = async () => {
-    setCloseDialogLoading(true)
-    const apiConfig = settings.apiConfigs.find(c => c.isActive && c.apiKey)
-    if (apiConfig?.apiKey) {
-      const allConvs = { ...conversationsRef.current }
-      for (const person of digitalPersons) {
-        if (!person.userName) continue
-        const convs = allConvs[person.id] || []
-        const userMsgs = convs.filter(m => m.role === 'user')
-        if (userMsgs.length === 0) continue
-        try {
-          const result = await UserPersonaService.learnFromConversations(
-            person.userName,
-            person.name,
-            person.userPersona || '',
-            convs,
-            apiConfig
-          )
-          if (result) {
-            person.userPersona = result
-            person.userPersonaUpdatedAt = new Date().toISOString()
-            person.userPersonaStatus = 'ready'
-          }
-        } catch (err) {
-          console.error(`更新 ${person.name} 的关于你档案失败:`, err)
-        }
-      }
-      await StorageService.saveDigitalPersons(digitalPersons)
-    }
-    setCloseDialogLoading(false)
+  const confirmCloseAfterSaving = async () => {
+    await waitForPendingWrites(storageChainsRef.current.values())
     await window.electronAPI.confirmClose()
   }
 
+  const handleCloseError = (err: unknown) => {
+    console.error('关闭前保存失败:', err)
+    window.alert('关闭前保存失败，应用暂未关闭。请检查数据目录是否可写，然后重试。')
+  }
+
+  const handleCloseWithUpdate = async () => {
+    setCloseDialogLoading(true)
+    try {
+      const apiConfig = settings.apiConfigs.find(c => c.isActive && c.apiKey)
+      if (apiConfig?.apiKey) {
+        const allConvs = { ...conversationsRef.current }
+        for (const person of digitalPersons) {
+          if (!person.userName) continue
+          const convs = allConvs[person.id] || []
+          const userMsgs = convs.filter(m => m.role === 'user')
+          if (userMsgs.length === 0) continue
+          try {
+            const result = await UserPersonaService.learnFromConversations(
+              person.userName,
+              person.name,
+              person.userPersona || '',
+              convs,
+              apiConfig
+            )
+            if (result) {
+              person.userPersona = result
+              person.userPersonaUpdatedAt = new Date().toISOString()
+              person.userPersonaStatus = 'ready'
+            }
+          } catch (err) {
+            console.error(`更新 ${person.name} 的关于你档案失败:`, err)
+          }
+        }
+        await StorageService.saveDigitalPersons(digitalPersons)
+      }
+      await confirmCloseAfterSaving()
+    } catch (err) {
+      handleCloseError(err)
+    } finally {
+      setCloseDialogLoading(false)
+    }
+  }
+
   const handleCloseWithoutUpdate = async () => {
-    setShowCloseDialog(false)
-    await window.electronAPI.confirmClose()
+    setCloseDialogLoading(true)
+    try {
+      await confirmCloseAfterSaving()
+    } catch (err) {
+      handleCloseError(err)
+    } finally {
+      setCloseDialogLoading(false)
+    }
   }
 
   const handleCancelClose = () => {

@@ -6,6 +6,12 @@ const CONVERSATIONS_KEY = 'virtual_chat_conversations'
 const EMOJIS_KEY = 'virtual_chat_emojis'
 const MIGRATION_FLAG = 'virtual_chat_migrated_to_files'
 
+export async function waitForPendingWrites(pending: Iterable<Promise<unknown>>): Promise<void> {
+  const results = await Promise.allSettled(pending)
+  const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+  if (failed) throw failed.reason
+}
+
 let cachedDataDir: string | null = null
 
 async function getDataDir(): Promise<string> {
