@@ -1,3 +1,10 @@
+export function distributeRoundRobin<T>(items: T[], laneCount: number): T[][] {
+  if (!Number.isInteger(laneCount) || laneCount <= 0) return []
+  const lanes: T[][] = Array.from({ length: laneCount }, () => [])
+  items.forEach((item, index) => lanes[index % laneCount].push(item))
+  return lanes
+}
+
 export async function concurrentExecute<T, R>(
   items: T[],
   concurrency: number,

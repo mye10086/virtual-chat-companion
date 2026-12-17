@@ -6,7 +6,7 @@ import { StyleService } from '../services/style'
 import { RagService } from '../services/rag'
 import { UserPersonaService } from '../services/userPersona'
 import { ImageDescService } from '../services/imageDesc'
-import { saveCheckpoint, loadCheckpoint, deleteCheckpoint } from '../services/concurrent'
+import { saveCheckpoint, loadCheckpoint, deleteCheckpoint, distributeRoundRobin } from '../services/concurrent'
 import { getAliyunEmbeddingModel } from '../services/aliyun'
 import { mergeChatHistory } from '../services/chatHistory'
 
@@ -282,15 +282,13 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
 
     const stepIndex = (key: string) => steps.indexOf(key) + 1
 
-    // Group A: DeepSeek (并行，每个任务分一个不同的 key)
+    // Group A: 每个 Key 一条队列；同 Key 串行，不同 Key 并行。
     const runDsGroup = async () => {
-      const tasks = dsGroup.map((key, idx) => {
-        const myConfig = dsKeys[idx % dsKeys.length]
-        if (!myConfig?.apiKey) return null
-        return (async () => {
-          if (ac.signal.aborted) return
-          setPhaseProgress(p => ({ ...p, [key]: { current: 0, total: 0, status: 'running' } }))
-          try {
+      const tasks = dsGroup.map((key, idx) => ({ key, myConfig: dsKeys[idx % dsKeys.length] }))
+      const runTask = async (key: string, myConfig: typeof dsKeys[number] | undefined) => {
+        if (!myConfig?.apiKey || ac.signal.aborted) return
+        setPhaseProgress(p => ({ ...p, [key]: { current: 0, total: 0, status: 'running' } }))
+        try {
             if (key === 'facts') {
               person.factsProfileStatus = 'extracting'
               const facts = await FactsService.extract(
@@ -371,9 +369,14 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
               setPhaseProgress(p => ({ ...p, [key]: { current: 0, total: 0, status: 'failed' } }))
             }
           }
-        })()
-      }).filter(Boolean)
-      await Promise.all(tasks)
+      }
+      const lanes = distributeRoundRobin(tasks, dsKeys.length)
+      await Promise.all(lanes.map(async lane => {
+        for (const task of lane) {
+          if (ac.signal.aborted) break
+          await runTask(task.key, task.myConfig)
+        }
+      }))
       if (!ac.signal.aborted) {
         await saveCheckpoint(ckKey, { ...person }).catch(e => console.error('[checkpoint] save failed:', e))
       }
@@ -653,14 +656,14 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
               const remaining = dsKeyCount - dsChecked
               return (
                 <div style={{
-                  background: remaining < 0 ? '#fef0f0' : remaining <= 1 ? '#fff7e6' : '#f0f7ff',
-                  border: `1px solid ${remaining < 0 ? '#fbc4c4' : remaining <= 1 ? '#ffd591' : '#91d5ff'}`,
+                  background: remaining <= 1 ? '#fff7e6' : '#f0f7ff',
+                  border: `1px solid ${remaining <= 1 ? '#ffd591' : '#91d5ff'}`,
                   borderRadius: 6, padding: '6px 12px', marginBottom: 10, fontSize: 12,
                   display: 'flex', alignItems: 'center', gap: 8
                 }}>
                   <span>🔑 可用 DeepSeek API：<b>{dsKeyCount}</b> 个</span>
                   <span style={{ color: '#ddd' }}>|</span>
-                  <span>已分配：{dsChecked} 个{remaining < 0 ? <span style={{color:'#ff4d4f'}}>（超出 {Math.abs(remaining)} 个，将共用 Key）</span> : remaining === 0 ? <span style={{color:'#07c160'}}>（刚好够用）</span> : <span>（剩余 {remaining} 个空闲）</span>}</span>
+                  <span>已选择：{dsChecked} 项{remaining < 0 ? <span style={{color:'#d46b08'}}>（复用现有 Key 排队执行，耗时会更长）</span> : remaining === 0 ? <span style={{color:'#07c160'}}>（可全部并行）</span> : <span>（剩余 {remaining} 个空闲）</span>}</span>
                 </div>
               )
             })()}
@@ -729,7 +732,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                   {info.label}
                   {info.provider === 'deepseek' && dsKeyCount > 0 && (
                     <span style={{ fontSize: 10, color: '#999', marginLeft: 4 }}>
-                      {`🔑${ANALYSIS_OPTIONS.filter(o => o.provider === 'deepseek').findIndex(o => o.key === key) % dsKeyCount + 1}`}
+                      {`🔑${partitionAnalysisKeys(selectedAnalysis).deepseek.indexOf(key) % dsKeyCount + 1}`}
                     </span>
                   )}
                 </span>
