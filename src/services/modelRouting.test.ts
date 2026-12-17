@@ -151,4 +151,62 @@ describe('model request routing', () => {
     expect(body.thinking).toBeUndefined()
     expect(body.reasoning_effort).toBeUndefined()
   })
+
+  it('sends a real selected photo by catalog number', async () => {
+    const imagePerson: DigitalPerson = {
+      ...person,
+      userName: '我',
+      chatHistory: [{
+        id: 'image-1', senderName: '小林', content: '[图片]', timestamp: '2026-01-01T08:00:00.000Z',
+        isImage: true, imagePath: '/images/fitness.jpg', isEmoji: false, imageContext: '前文：最近健身成果'
+      }]
+    }
+    vi.stubGlobal('window', {
+      electronAPI: {
+        getAppDataPath: async () => '/data',
+        readJson: async () => JSON.stringify([{ imagePath: '/images/fitness.jpg', description: '健身房腹肌自拍' }])
+      }
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(completion('给你看[IMAGE:#1]')))
+
+    await expect(AiService.chat(imagePerson, [], aliyunConfig)).resolves.toEqual({
+      messages: [{ text: '给你看', emoji: undefined, image: '/images/fitness.jpg' }]
+    })
+  })
+
+  it('never falls back to a random photo when the requested content is absent', async () => {
+    const imagePerson: DigitalPerson = {
+      ...person,
+      chatHistory: [{
+        id: 'image-1', senderName: '小林', content: '[图片]', timestamp: '2026-01-01T08:00:00.000Z',
+        isImage: true, imagePath: '/images/fitness.jpg', isEmoji: false
+      }]
+    }
+    vi.stubGlobal('window', {
+      electronAPI: {
+        getAppDataPath: async () => '/data',
+        readJson: async () => JSON.stringify([{ imagePath: '/images/fitness.jpg', description: '健身房腹肌自拍' }])
+      }
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(completion('没翻到[IMAGE:滑雪比赛]')))
+
+    await expect(AiService.chat(imagePerson, [], aliyunConfig)).resolves.toEqual({
+      messages: [{ text: '没翻到', emoji: undefined, image: undefined }]
+    })
+  })
+
+  it('ignores invalid photo numbers instead of inventing an image', async () => {
+    const imagePerson: DigitalPerson = {
+      ...person,
+      chatHistory: [{
+        id: 'image-1', senderName: '小林', content: '[图片]', timestamp: '2026-01-01T08:00:00.000Z',
+        isImage: true, imagePath: '/images/fitness.jpg', isEmoji: false
+      }]
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(completion('你看[IMAGE:#99]')))
+
+    await expect(AiService.chat(imagePerson, [], aliyunConfig)).resolves.toEqual({
+      messages: [{ text: '你看', emoji: undefined, image: undefined }]
+    })
+  })
 })

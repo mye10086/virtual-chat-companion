@@ -104,6 +104,8 @@ function registerPersistedMedia() {
       for (const message of person.chatHistory) {
         fileAccess.allowMediaFile(message?.imagePath)
         fileAccess.allowMediaFile(message?.emojiPath)
+        fileAccess.allowMediaFile(message?.voicePath)
+        fileAccess.allowMediaFile(message?.voiceOriginalPath)
       }
     }
   }
@@ -381,7 +383,10 @@ ipcMain.handle('start-wechat-export', async () => {
       if (!filePath.startsWith(taskRoot + path.sep) || !fs.existsSync(filePath)) {
         throw new Error('导出结果包含无效或越界文件路径。')
       }
-      return parseWechatMsgJson(fs.readFileSync(filePath, 'utf-8'))
+      return parseWechatMsgJson(fs.readFileSync(filePath, 'utf-8'), {
+        baseDir: path.dirname(filePath),
+        mediaRoot: taskRoot
+      })
     })
     const combined = combineWechatMsgImports(imports)
     if (combined.messages.length === 0) {

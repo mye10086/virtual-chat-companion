@@ -1,6 +1,6 @@
 import path from 'path'
 
-const MEDIA_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'])
+const MEDIA_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.mp3', '.wav', '.m4a', '.aac', '.silk'])
 
 function comparisonPath(filePath) {
   const resolved = path.resolve(filePath)

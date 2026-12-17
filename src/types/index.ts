@@ -7,6 +7,10 @@ export interface ChatMessage {
   imagePath?: string
   isEmoji: boolean
   emojiPath?: string
+  isVoice?: boolean
+  voicePath?: string
+  voiceOriginalPath?: string
+  voiceDuration?: number
   imageContext?: string
   isSender?: boolean
   senderWxid?: string

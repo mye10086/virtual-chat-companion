@@ -2,6 +2,7 @@ import { DigitalPerson, ConversationMessage, AliyunConfig } from '../types'
 import { RagService } from './rag'
 import { EmojiDescService } from './emojiDesc'
 import { DEFAULT_CHAT_MODEL, getAliyunEmbeddingModel } from './aliyun'
+import { findImageByDescription } from './imageSearch'
 
 interface ChatResponse {
   messages: Array<{
@@ -97,7 +98,9 @@ ${imageList}
 
 【表情包/图片规则】
 - 想发表情包时，在消息末尾加 [EMOJI:描述]，例如 [EMOJI:开心]
-- 想发照片时，从上面的照片目录中选一张相关的，用 [IMAGE:#编号] 引用
+- 只有当目录里确实存在与当前话题直接相关的照片时，才用 [IMAGE:#编号] 引用那一张；优先使用编号，不要凭空创造编号
+- 对方要求看某类照片时，先检查照片内容和上下文：找到就直接发真实照片；没找到就不要输出 IMAGE 标记，改用自然的话回应，绝不能随机发一张或假装有照片
+- 对方说“最近”时，比较目录里的拍摄/发送日期，优先选匹配内容中最新的一张
 - 每轮最多发 1 个表情包或 1 张照片
 - 只有对方聊到适合发表情/照片的话题时才发`
       },
@@ -171,11 +174,10 @@ ${imageList}
         image = this.getImagePath(idx, imageCatalog)
       }
 
-      if (!image && text.match(/\[IMAGE:(.+?)\]/)) {
-        text = text.replace(/\[IMAGE:.+?\]/g, '').trim()
-        if (imageCatalog.length > 0) {
-          image = imageCatalog[Math.floor(Math.random() * imageCatalog.length)].path
-        }
+      const imageQueryMatch = !image ? text.match(/\[IMAGE:(?!#)(.+?)\]/) : null
+      if (imageQueryMatch) {
+        text = text.replace(/\[IMAGE:(?!#).+?\]/g, '').trim()
+        image = findImageByDescription(imageCatalog, imageQueryMatch[1])?.path
       }
 
       if (emojiMatch) {
@@ -340,9 +342,11 @@ ${imageList}
     let index = 1
     for (const m of person.chatHistory) {
       if (!m.isImage || !m.imagePath) continue
+      const belongsToPerson = person.userName ? m.senderName !== person.userName : m.senderName === person.name
+      if (!belongsToPerson) continue
       const visualDesc = descriptions[m.imagePath]
       const context = m.imageContext && m.imageContext.trim() ? m.imageContext.trim() : ''
-      catalog.push({ index, path: m.imagePath, context, visualDesc })
+      catalog.push({ index, path: m.imagePath, context, visualDesc, timestamp: m.timestamp })
       index++
     }
     return catalog
@@ -355,7 +359,8 @@ ${imageList}
     return catalog.map(item => {
       const desc = item.visualDesc ? `内容: "${item.visualDesc}"` : '内容: (未识别)'
       const ctx = item.context ? ` / 聊天上下文: "${item.context}"` : ''
-      return `  #${item.index} - ${desc}${ctx}`
+      const date = item.timestamp ? `日期: ${item.timestamp.slice(0, 10)} / ` : ''
+      return `  #${item.index} - ${date}${desc}${ctx}`
     }).join('\n')
   }
 

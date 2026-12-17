@@ -8,6 +8,7 @@ import { UserPersonaService } from '../services/userPersona'
 import { ImageDescService } from '../services/imageDesc'
 import { saveCheckpoint, loadCheckpoint, deleteCheckpoint } from '../services/concurrent'
 import { getAliyunEmbeddingModel } from '../services/aliyun'
+import { mergeChatHistory } from '../services/chatHistory'
 
 interface ImportPageProps {
   onImportComplete: (person: DigitalPerson) => void
@@ -65,7 +66,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
     new Set(ANALYSIS_OPTIONS.filter(o => o.defaultOn).map(o => o.key))
   )
   const [extractProgress, setExtractProgress] = useState<{ current: number; total: number; stage: string } | null>(null)
-  const [mergeStats, setMergeStats] = useState<{ newCount: number; existingCount: number } | null>(null)
+  const [mergeStats, setMergeStats] = useState<{ newCount: number; existingCount: number; updatedCount: number } | null>(null)
   const [qualityMode, setQualityMode] = useState<'fast' | 'deep' | 'extreme'>('fast')
   const [dsKeyCount, setDsKeyCount] = useState(0)
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -183,18 +184,17 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
       const existing = existingPersons.find(p => p.id === updateTargetId)
       if (!existing) { setError('未找到要更新的数字人'); return null }
 
-      const existingIds = new Set(existing.chatHistory.map(m => m.id))
-      const newMessages = personMessages.filter(m => !existingIds.has(m.id))
-      const existingCount = personMessages.length - newMessages.length
-      setMergeStats({ newCount: newMessages.length, existingCount })
+      const mergeResult = mergeChatHistory(existing.chatHistory, personMessages)
+      setMergeStats({
+        newCount: mergeResult.newCount,
+        existingCount: mergeResult.existingCount,
+        updatedCount: mergeResult.updatedCount
+      })
 
-      if (newMessages.length === 0) {
-        setError('没有新的聊天记录需要合并（所有消息都已存在）')
+      if (mergeResult.newCount === 0 && mergeResult.updatedCount === 0) {
+        setError('没有新的聊天记录或媒体附件需要合并（所有消息都已存在）')
         return null
       }
-
-      const merged = [...existing.chatHistory, ...newMessages]
-        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
 
       const appDataPath = await window.electronAPI.getAppDataPath()
       for (const emoji of parsedData.extractedEmojis) {
@@ -204,8 +204,9 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
       return {
         ...existing,
         name: targetName,
-        chatHistory: merged,
+        chatHistory: mergeResult.messages,
         sourceFile: parsedData.dirPath,
+        imageDescStatus: mergeResult.imageChangedCount > 0 ? 'pending' : existing.imageDescStatus,
         createdAt: new Date().toISOString()
       }
     }
@@ -438,6 +439,8 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
   const targetPerson = importMode === 'update' ? existingPersons.find(p => p.id === updateTargetId) : null
   const imageCount = parsedData ? parsedData.messages.filter(m => m.isImage && m.imagePath).length : 0
   const emojiCount = parsedData ? parsedData.messages.filter(m => m.isEmoji && m.emojiPath).length : 0
+  const voiceCount = parsedData ? parsedData.messages.filter(m => m.isVoice).length : 0
+  const playableVoiceCount = parsedData ? parsedData.messages.filter(m => m.isVoice && m.voicePath).length : 0
 
   return (
     <div className="import-page">
@@ -547,14 +550,16 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
             解析到 {parsedData.messages.length} 条消息，{parsedData.participants.length} 个参与者
             {imageCount > 0 && `，${imageCount} 张图片`}
             {emojiCount > 0 && `，${emojiCount} 个表情包`}
+            {voiceCount > 0 && `，${voiceCount} 条语音（${playableVoiceCount} 条含 MP3）`}
           </p>
 
-          {mergeStats && mergeStats.newCount > 0 && (
+          {mergeStats && (mergeStats.newCount > 0 || mergeStats.updatedCount > 0) && (
             <div style={{
               background: '#e6f7e6', border: '1px solid #b7eb8f', borderRadius: 6,
               padding: 10, marginBottom: 14, fontSize: 13, color: '#333'
             }}>
               🆕 发现 {mergeStats.newCount} 条新消息，{mergeStats.existingCount} 条已存在（已去重）
+              {mergeStats.updatedCount > 0 && `，其中 ${mergeStats.updatedCount} 条已补充图片或语音附件`}
             </div>
           )}
 
@@ -760,7 +765,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
           </div>
           <h3>{importMode === 'update' ? '更新成功！' : '导入成功！'}</h3>
           <p>{importMode === 'update'
-            ? `已合并 ${mergeStats?.newCount || 0} 条新消息到「${targetPerson?.name}」`
+            ? `已合并 ${mergeStats?.newCount || 0} 条新消息、补充 ${mergeStats?.updatedCount || 0} 条媒体附件到「${targetPerson?.name}」`
             : '数字人已创建，现在可以去聊天了'}</p>
           <p className="hint" style={{ marginTop: 8, fontSize: 12 }}>
             还没跑的分析项可以在聊天页面 → 右上角"人物档案"里随时补

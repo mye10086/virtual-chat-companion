@@ -321,16 +321,30 @@ function App() {
         const reply = await AiService.chat(person, currentConv, aliyunConfig)
         if ((personGenerationsRef.current[personId] || 0) !== generation) return
 
-        const aiMsgs: ConversationMessage[] = reply.messages.map(bubble => ({
-          id: crypto.randomUUID(),
-          role: 'assistant' as const,
-          content: bubble.text,
-          timestamp: new Date().toISOString(),
-          isEmoji: bubble.emoji ? true : false,
-          emojiPath: bubble.emoji || undefined,
-          isImage: bubble.image ? true : false,
-          imagePath: bubble.image || undefined
-        }))
+        const aiMsgs: ConversationMessage[] = reply.messages.flatMap(bubble => {
+          const messages: ConversationMessage[] = []
+          if (bubble.text) {
+            messages.push({
+              id: crypto.randomUUID(),
+              role: 'assistant',
+              content: bubble.text,
+              timestamp: new Date().toISOString()
+            })
+          }
+          if (bubble.emoji || bubble.image) {
+            messages.push({
+              id: crypto.randomUUID(),
+              role: 'assistant',
+              content: '',
+              timestamp: new Date().toISOString(),
+              isEmoji: Boolean(bubble.emoji),
+              emojiPath: bubble.emoji || undefined,
+              isImage: Boolean(bubble.image),
+              imagePath: bubble.image || undefined
+            })
+          }
+          return messages
+        })
         appendConversationMessages(personId, aiMsgs)
         handledVersionsRef.current[personId] = targetVersion
       } catch (err) {
