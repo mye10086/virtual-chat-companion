@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AliyunConfig, ApiConfig, ChatMessage, DigitalPerson } from '../types'
 import { AiService } from './ai'
-import { FactsService } from './facts'
+import { callLlm, FactsService } from './facts'
 import { DeepSeekService } from './deepseek'
 import { AliyunService } from './aliyun'
 
@@ -93,17 +93,40 @@ describe('model request routing', () => {
     expect(body.reasoning_effort).toBeUndefined()
   })
 
-  it('enables high-effort thinking only for deep facts extraction', async () => {
+  it('disables thinking for deep batch extraction but keeps it for consolidation', async () => {
     const fetchMock = vi.fn().mockResolvedValue(completion('[- 2026.01] 喜欢露营'))
     vi.stubGlobal('fetch', fetchMock)
-    const history: ChatMessage[] = [{
-      id: 'm1', senderName: '小林', content: '我上周末去露营了', timestamp: '2026-01-01T08:00:00.000Z', isImage: false, isEmoji: false
-    }]
+    const history: ChatMessage[] = Array.from({ length: 101 }, (_, i) => ({
+      id: `m${i}`, senderName: '小林', content: `我上周末去露营了 ${i}`, timestamp: '2026-01-01T08:00:00.000Z', isImage: false, isEmoji: false
+    }))
 
     await FactsService.extract('小林', history, deepSeekConfig, undefined, undefined, 'deep')
-    const body = requestBody(fetchMock)
-    expect(body.thinking).toEqual({ type: 'enabled' })
-    expect(body.reasoning_effort).toBe('high')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    for (const call of [0, 1]) {
+      const body = requestBody(fetchMock, call)
+      expect(body.thinking).toEqual({ type: 'disabled' })
+      expect(body.reasoning_effort).toBeUndefined()
+    }
+    const consolidationBody = requestBody(fetchMock, 2)
+    expect(consolidationBody.thinking).toEqual({ type: 'enabled' })
+    expect(consolidationBody.reasoning_effort).toBe('high')
+  })
+
+  it('retries without thinking when a reasoning response has no final content', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: '', reasoning_content: '正在分析聊天记录' } }] })
+      } as Response)
+      .mockResolvedValueOnce(completion('[- 2026.01] 喜欢露营'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(callLlm(deepSeekConfig, '抽取事实', '聊天记录', undefined, 1500, 'enabled'))
+      .resolves.toBe('[- 2026.01] 喜欢露营')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(requestBody(fetchMock, 0).thinking).toEqual({ type: 'enabled' })
+    expect(requestBody(fetchMock, 1).thinking).toEqual({ type: 'disabled' })
+    expect(requestBody(fetchMock, 1).reasoning_effort).toBeUndefined()
   })
 
   it('sends multimodal image input to DeepSeek with thinking disabled', async () => {

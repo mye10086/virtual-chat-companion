@@ -259,7 +259,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
           ac.signal,
           qualityMode
         )
-        if (!facts) { alert('生成失败：未提取到任何事实，请重试。'); return }
+        if (!facts) { alert('没有提取到关于该角色的明确事实。请确认导入时选择的“对方”正确，或改用快速模式重试。'); return }
         onUpdatePerson({
           ...activePerson,
           factsProfile: facts,
@@ -749,7 +749,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
 
             {currentStatus === 'skipped' && (
               <div style={{ background: '#fff7e6', border: '1px solid #ffd591', borderRadius: 6, padding: 10, marginBottom: 12, fontSize: 13, color: '#d46b08' }}>
-                导入时未配置 API Key，跳过了生成。配置后点下方按钮即可生成。
+                上次分析未完成，或没有提取到可用内容。可以直接点击下方按钮重新生成；如果缺少 API 配置，请先完成配置。
               </div>
             )}
 

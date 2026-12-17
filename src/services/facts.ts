@@ -64,7 +64,13 @@ async function callLlm(
     throw new Error(`API 请求失败 (${response.status}): ${text.slice(0, 200)}`)
   }
   const data = await response.json()
-  return data.choices?.[0]?.message?.content || ''
+  const message = data.choices?.[0]?.message
+  const content = message?.content || ''
+  if (!content.trim() && message?.reasoning_content && thinkingMode !== 'disabled') {
+    if (signal?.aborted) throw new Error('已取消')
+    return callLlm(config, system, user, signal, maxTokens, 'disabled')
+  }
+  return content
 }
 
 export { callLlm }
@@ -117,7 +123,7 @@ export class FactsService {
 ${formatBatch(batch)}\
 \
 请抽取关于"${personName}"的事实。`
-        const result = await callLlm(config, batchSystem, userMsg, signal, 1500, thinkingMode)
+        const result = await callLlm(config, batchSystem, userMsg, signal, 1500, 'disabled')
         if (result && !result.includes('无新事实')) {
           collected.push(result.trim())
         }
@@ -190,7 +196,7 @@ ${formatBatch(batch)}\
 ${formatBatch(batch)}\
 \
 请抽取关于"${personName}"的新事实。`
-        const result = await callLlm(config, batchSystem, userMsg, signal, 1500, thinkingMode)
+        const result = await callLlm(config, batchSystem, userMsg, signal, 1500, 'disabled')
         if (result && !result.includes('无新事实')) {
           collected.push(result.trim())
         }
