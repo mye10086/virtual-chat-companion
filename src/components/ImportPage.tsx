@@ -6,7 +6,7 @@ import { StyleService } from '../services/style'
 import { RagService } from '../services/rag'
 import { UserPersonaService } from '../services/userPersona'
 import { ImageDescService } from '../services/imageDesc'
-import { saveCheckpoint, loadCheckpoint, deleteCheckpoint, distributeRoundRobin } from '../services/concurrent'
+import { saveCheckpoint, loadCheckpoint, deleteCheckpoint, runDynamicTaskPool } from '../services/concurrent'
 import { getAliyunEmbeddingModel } from '../services/aliyun'
 import { mergeChatHistory } from '../services/chatHistory'
 
@@ -71,6 +71,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
   const [dsKeyCount, setDsKeyCount] = useState(0)
   const abortControllerRef = useRef<AbortController | null>(null)
   const [phaseProgress, setPhaseProgress] = useState<Record<string, { current: number; total: number; status: string }>>({})
+  const [taskWorkers, setTaskWorkers] = useState<Record<string, number>>({})
 
   const applyImportResult = async (result: any) => {
     if (!result.messages || !result.participants || result.participants.length === 0) {
@@ -262,6 +263,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
     }
 
     setStep('extracting')
+    setTaskWorkers({})
     onExtractingChange?.(true)
     const ac = new AbortController()
     abortControllerRef.current = ac
@@ -284,7 +286,6 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
 
     // Group A: 每个 Key 一条队列；同 Key 串行，不同 Key 并行。
     const runDsGroup = async () => {
-      const tasks = dsGroup.map((key, idx) => ({ key, myConfig: dsKeys[idx % dsKeys.length] }))
       const runTask = async (key: string, myConfig: typeof dsKeys[number] | undefined) => {
         if (!myConfig?.apiKey || ac.signal.aborted) return
         setPhaseProgress(p => ({ ...p, [key]: { current: 0, total: 0, status: 'running' } }))
@@ -370,13 +371,11 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
             }
           }
       }
-      const lanes = distributeRoundRobin(tasks, dsKeys.length)
-      await Promise.all(lanes.map(async lane => {
-        for (const task of lane) {
-          if (ac.signal.aborted) break
-          await runTask(task.key, task.myConfig)
-        }
-      }))
+      await runDynamicTaskPool(dsGroup, dsKeys, async (key, myConfig) => {
+        const workerIndex = dsKeys.indexOf(myConfig) + 1
+        setTaskWorkers(prev => ({ ...prev, [key]: workerIndex }))
+        await runTask(key, myConfig)
+      }, ac.signal)
       if (!ac.signal.aborted) {
         await saveCheckpoint(ckKey, { ...person }).catch(e => console.error('[checkpoint] save failed:', e))
       }
@@ -436,6 +435,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
   const handleReset = () => {
     setStep('select'); setParsedData(null); setSelectedPerson(''); setUserName('')
     setPersonName(''); setError(''); setExtractProgress(null); setMergeStats(null)
+    setTaskWorkers({})
     setSelectedAnalysis(new Set(ANALYSIS_OPTIONS.filter(o => o.defaultOn).map(o => o.key)))
   }
 
@@ -732,7 +732,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                   {info.label}
                   {info.provider === 'deepseek' && dsKeyCount > 0 && (
                     <span style={{ fontSize: 10, color: '#999', marginLeft: 4 }}>
-                      {`🔑${partitionAnalysisKeys(selectedAnalysis).deepseek.indexOf(key) % dsKeyCount + 1}`}
+                      {taskWorkers[key] ? `🔑${taskWorkers[key]}` : '等待空闲 Key'}
                     </span>
                   )}
                 </span>

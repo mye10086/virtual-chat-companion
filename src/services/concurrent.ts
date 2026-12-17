@@ -1,8 +1,21 @@
-export function distributeRoundRobin<T>(items: T[], laneCount: number): T[][] {
-  if (!Number.isInteger(laneCount) || laneCount <= 0) return []
-  const lanes: T[][] = Array.from({ length: laneCount }, () => [])
-  items.forEach((item, index) => lanes[index % laneCount].push(item))
-  return lanes
+export async function runDynamicTaskPool<T, K>(
+  items: T[],
+  keys: K[],
+  worker: (item: T, key: K) => Promise<void>,
+  signal?: AbortSignal
+): Promise<void> {
+  if (keys.length === 0) return
+  let cursor = 0
+
+  const run = async (key: K) => {
+    while (!signal?.aborted) {
+      const index = cursor++
+      if (index >= items.length) return
+      await worker(items[index], key)
+    }
+  }
+
+  await Promise.all(keys.map(run))
 }
 
 export async function concurrentExecute<T, R>(

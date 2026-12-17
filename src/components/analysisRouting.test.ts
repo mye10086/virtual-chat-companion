@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { partitionAnalysisKeys } from './ImportPage'
-import { distributeRoundRobin } from '../services/concurrent'
+import { runDynamicTaskPool } from '../services/concurrent'
 
 describe('import analysis provider routing', () => {
   it('routes image and emoji tasks to DeepSeek and only RAG to Aliyun', () => {
@@ -10,18 +10,39 @@ describe('import analysis provider routing', () => {
     })
   })
 
-  it('puts all selected analyses into one queue when only one key is available', () => {
-    expect(distributeRoundRobin(['facts', 'style', 'image'], 1)).toEqual([
-      ['facts', 'style', 'image']
-    ])
+  it('runs every analysis sequentially when only one key is available', async () => {
+    const started: string[] = []
+    await runDynamicTaskPool(['facts', 'style', 'image'], ['key1'], async (task, key) => {
+      started.push(`${task}:${key}`)
+    })
+
+    expect(started).toEqual(['facts:key1', 'style:key1', 'image:key1'])
   })
 
-  it('spreads tasks across available keys without rejecting excess tasks', () => {
-    expect(distributeRoundRobin(['facts', 'style', 'user', 'image', 'emoji'], 3)).toEqual([
-      ['facts', 'image'],
-      ['style', 'emoji'],
-      ['user']
-    ])
-    expect(distributeRoundRobin(['facts'], 0)).toEqual([])
+  it('lets the first idle key take the next task instead of waiting for a preassigned key', async () => {
+    const started: string[] = []
+    const releases: Record<string, () => void> = {}
+    const gates: Record<string, Promise<void> | undefined> = Object.fromEntries(['facts', 'style', 'user'].map(task => [
+      task,
+      new Promise<void>(resolve => { releases[task] = resolve })
+    ]))
+
+    const running = runDynamicTaskPool(
+      ['facts', 'style', 'user', 'image'],
+      ['key1', 'key2', 'key3'],
+      async (task, key) => {
+        started.push(`${task}:${key}`)
+        if (gates[task]) await gates[task]
+      }
+    )
+
+    await vi.waitFor(() => expect(started).toHaveLength(3))
+    releases.style()
+    await vi.waitFor(() => expect(started).toContain('image:key2'))
+    expect(started).not.toContain('image:key1')
+
+    releases.facts()
+    releases.user()
+    await running
   })
 })
