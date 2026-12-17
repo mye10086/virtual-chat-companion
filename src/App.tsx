@@ -295,7 +295,7 @@ function App() {
 
     await StorageService.saveDigitalPersons(updated)
     await StorageService.saveSettings(newSettings)
-    await enqueueStorageOperation(personId, () => StorageService.deleteConversation(personId))
+    await enqueueStorageOperation(personId, () => StorageService.deletePersonArtifacts(personId))
   }, [activePersonId, enqueueStorageOperation])
 
   const enqueueAiReply = useCallback((personId: string) => {

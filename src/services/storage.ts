@@ -41,6 +41,17 @@ async function getEmojisFile(personId: string) {
   return `${await getDataDir()}/emojis-${personId}.json`
 }
 
+export function getPersonArtifactPaths(base: string, personId: string): string[] {
+  return [
+    `${base}/data/conversations/${personId}.json`,
+    `${base}/data/emojis-${personId}.json`,
+    `${base}/vectors/${personId}.json`,
+    `${base}/image-descriptions/${personId}.json`,
+    `${base}/emoji-descriptions/${personId}.json`,
+    `${base}/checkpoints/import-${personId}.json`
+  ]
+}
+
 async function readJson<T>(filePath: string, fallback: T): Promise<T> {
   const raw = await window.electronAPI.readJson(filePath)
   if (!raw) return fallback
@@ -204,6 +215,16 @@ export class StorageService {
   static async deleteConversation(personId: string): Promise<void> {
     await ensureMigrated()
     await window.electronAPI.deleteFile(await getConversationFile(personId))
+  }
+
+  static async deletePersonArtifacts(personId: string): Promise<void> {
+    await ensureMigrated()
+    const base = await window.electronAPI.getAppDataPath()
+    const results = await Promise.allSettled(
+      getPersonArtifactPaths(base, personId).map(filePath => window.electronAPI.deleteFile(filePath))
+    )
+    const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (failed) throw failed.reason
   }
 
   static async loadEmojis(personId: string): Promise<EmojiItem[]> {

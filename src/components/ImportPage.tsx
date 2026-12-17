@@ -359,6 +359,8 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                 ac.signal
               )
               person.imageDescCount = descs.length; person.imageDescUpdatedAt = new Date().toISOString(); person.imageDescStatus = 'ready'
+            } else {
+              person.imageDescCount = 0; person.imageDescStatus = 'skipped'; person.imageDescError = undefined
             }
           } else if (key === 'emoji' && aliyunConfig?.apiKey) {
             const emojiPaths = [...new Set(person.chatHistory.filter(m => m.isEmoji && m.emojiPath).map(m => m.emojiPath!))]
@@ -371,6 +373,8 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                 ac.signal
               )
               person.emojiDescCount = emojiDescs.length; person.emojiDescUpdatedAt = new Date().toISOString(); person.emojiDescStatus = 'ready'
+            } else {
+              person.emojiDescCount = 0; person.emojiDescStatus = 'skipped'; person.emojiDescError = undefined
             }
           }
           setPhaseProgress(p => ({ ...p, [key]: { current: 1, total: 1, status: 'done' } }))

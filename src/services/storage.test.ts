@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { waitForPendingWrites } from './storage'
+import { getPersonArtifactPaths, waitForPendingWrites } from './storage'
 
 describe('waitForPendingWrites', () => {
   it('does not finish until every queued write has completed', async () => {
@@ -22,5 +22,18 @@ describe('waitForPendingWrites', () => {
       Promise.resolve(),
       Promise.reject(error)
     ])).rejects.toThrow('磁盘不可写')
+  })
+})
+
+describe('getPersonArtifactPaths', () => {
+  it('includes every per-person generated JSON store for deletion cleanup', () => {
+    expect(getPersonArtifactPaths('/data-root', 'person-1')).toEqual([
+      '/data-root/data/conversations/person-1.json',
+      '/data-root/data/emojis-person-1.json',
+      '/data-root/vectors/person-1.json',
+      '/data-root/image-descriptions/person-1.json',
+      '/data-root/emoji-descriptions/person-1.json',
+      '/data-root/checkpoints/import-person-1.json'
+    ])
   })
 })

@@ -38,18 +38,19 @@ export class EmojiDescService {
       return results
     }
 
-    await concurrentExecute(
+    const { errors } = await concurrentExecute(
       toProcess,
       EMOJI_CONCURRENCY,
       async (emojiPath, _i) => {
         const imageDataUrl = await readImageAsDataUrl(emojiPath)
-        if (!imageDataUrl) return ''
+        if (!imageDataUrl) throw new Error(`无法读取表情包：${emojiPath}`)
         const description = await AliyunService.describeImage(
           aliyunConfig,
           imageDataUrl,
           undefined,
           signal
         )
+        if (!description?.trim()) throw new Error(`表情包识别返回空结果：${emojiPath}`)
         results.push({ emojiPath, description })
         return description
       },
@@ -59,6 +60,10 @@ export class EmojiDescService {
       signal
     )
 
+    if (signal?.aborted) throw new Error('已取消')
+    if (errors.length > 0) {
+      throw new Error(`有 ${errors.length} 个表情包识别失败，缓存未更新：${errors[0].message}`)
+    }
     await saveCache(cachePath, results)
     return results
   }

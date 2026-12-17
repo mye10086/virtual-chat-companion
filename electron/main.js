@@ -6,6 +6,7 @@ import { pathToFileURL } from 'url'
 import { parseWechatMsgJson, combineWechatMsgImports } from './wechatMsgImport'
 import { resolveUserDataPath } from './dataDirectory'
 import { FileAccessGuard } from './fileAccess'
+import { readJsonWithBackup, writeJsonAtomic } from './jsonStorage'
 
 const userDataPath = resolveUserDataPath({ defaultPath: app.getPath('userData') })
 fs.mkdirSync(userDataPath, { recursive: true })
@@ -88,7 +89,8 @@ function registerPersistedMedia() {
   const readJson = (name, fallback) => {
     try {
       const filePath = path.join(app.getPath('userData'), 'data', name)
-      return fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf-8')) : fallback
+      const raw = readJsonWithBackup(filePath)
+      return raw ? JSON.parse(raw) : fallback
     } catch {
       return fallback
     }
@@ -471,7 +473,7 @@ ipcMain.handle('save-json', (_, filePath, data) => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true })
   }
-  fs.writeFileSync(allowedPath, data, 'utf-8')
+  writeJsonAtomic(allowedPath, data)
   if (path.basename(allowedPath) === 'digital-persons.json' || path.basename(allowedPath) === 'settings.json') {
     registerPersistedMedia()
   }
@@ -480,10 +482,7 @@ ipcMain.handle('save-json', (_, filePath, data) => {
 
 ipcMain.handle('read-json', (_, filePath) => {
   const allowedPath = fileAccess.assertAppPath(filePath)
-  if (fs.existsSync(allowedPath)) {
-    return fs.readFileSync(allowedPath, 'utf-8')
-  }
-  return null
+  return readJsonWithBackup(allowedPath)
 })
 
 ipcMain.handle('read-file-as-base64', (_, filePath) => {
@@ -510,11 +509,14 @@ ipcMain.handle('copy-file', (_, src, destDir, newName) => {
 
 ipcMain.handle('delete-file', (_, filePath) => {
   const allowedPath = fileAccess.assertAppPath(filePath)
-  if (fs.existsSync(allowedPath) && fs.statSync(allowedPath).isFile()) {
-    fs.unlinkSync(allowedPath)
-    return true
+  let deleted = false
+  for (const candidate of [allowedPath, `${allowedPath}.bak`]) {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      fs.unlinkSync(candidate)
+      deleted = true
+    }
   }
-  return false
+  return deleted
 })
 
 ipcMain.handle('list-files', (_, dirPath) => {

@@ -41,18 +41,19 @@ export class ImageDescService {
       return results
     }
 
-    await concurrentExecute(
+    const { errors } = await concurrentExecute(
       toProcess,
       IMAGE_CONCURRENCY,
       async (msg, _i) => {
         const imageDataUrl = await this.readImageAsDataUrl(msg.imagePath!)
-        if (!imageDataUrl) return ''
+        if (!imageDataUrl) throw new Error(`无法读取图片：${msg.imagePath}`)
         const description = await AliyunService.describeImage(
           aliyunConfig,
           imageDataUrl,
           msg.imageContext || undefined,
           signal
         )
+        if (!description?.trim()) throw new Error(`图片识别返回空结果：${msg.imagePath}`)
         results.push({
           imagePath: msg.imagePath!,
           description,
@@ -66,6 +67,10 @@ export class ImageDescService {
       signal
     )
 
+    if (signal?.aborted) throw new Error('已取消')
+    if (errors.length > 0) {
+      throw new Error(`有 ${errors.length} 张图片识别失败，缓存未更新：${errors[0].message}`)
+    }
     await this.saveCache(cachePath, results)
     return results
   }

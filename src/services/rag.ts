@@ -63,8 +63,8 @@ export class RagService {
       signal
     )
 
+    if (signal?.aborted) throw new Error('已取消')
     if (errors.length > 0) {
-      if (signal?.aborted) throw new Error('已取消')
       throw new Error(`有 ${errors.length} 批向量生成失败，索引未保存：${errors[0].message}`)
     }
     onProgress?.({ current: total, total, stage: `保存索引中...` })
@@ -149,8 +149,8 @@ export class RagService {
       signal
     )
 
+    if (signal?.aborted) throw new Error('已取消')
     if (errors.length > 0) {
-      if (signal?.aborted) throw new Error('已取消')
       throw new Error(`有 ${errors.length} 批向量生成失败，索引未更新：${errors[0].message}`)
     }
     onProgress?.({ current: total, total, stage: `合并索引中...` })
