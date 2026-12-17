@@ -7,6 +7,14 @@ import { concurrentExecute } from './concurrent'
 const EMBED_BATCH_SIZE = 10
 const EMBED_CONCURRENCY = 3
 
+function isSameChunk(record: MemoryChunk, chunk: MemoryChunk): boolean {
+  return record.text === chunk.text &&
+    record.startTimestamp === chunk.startTimestamp &&
+    record.endTimestamp === chunk.endTimestamp &&
+    JSON.stringify(record.senderNames) === JSON.stringify(chunk.senderNames) &&
+    JSON.stringify(record.messageIds) === JSON.stringify(chunk.messageIds)
+}
+
 export interface RagProgress {
   current: number
   total: number
@@ -55,7 +63,10 @@ export class RagService {
       signal
     )
 
-    if (errors.length > 0) console.error('[rag] embedding errors:', errors.map(e => e.message))
+    if (errors.length > 0) {
+      if (signal?.aborted) throw new Error('已取消')
+      throw new Error(`有 ${errors.length} 批向量生成失败，索引未保存：${errors[0].message}`)
+    }
     onProgress?.({ current: total, total, stage: `保存索引中...` })
     const store = new JsonVectorStore()
     await store.save(person.id, records)
@@ -70,21 +81,48 @@ export class RagService {
   ): Promise<{ chunkCount: number; storedAt: string; newCount: number }> {
     if (signal?.aborted) throw new Error('已取消')
 
-    // Load existing
     const store = new JsonVectorStore()
     await store.load(person.id)
-    const existingIds = new Set(store.list().flatMap(c => c.messageIds))
+    const existingRecords = store.listRecords()
+    const existingById = new Map(existingRecords.map(record => [record.id, record]))
 
-    // Build all chunks from full history
     onProgress?.({ current: 0, total: 0, stage: '正在检测新消息...' })
     const allChunks = buildChunks(person.chatHistory)
-    const newChunks = allChunks.filter(c => c.messageIds.some(id => !existingIds.has(id)))
+    const allChunksById = new Map(allChunks.map(chunk => [chunk.id, chunk]))
+    const changedChunks = allChunks.filter(chunk => {
+      const existing = existingById.get(chunk.id)
+      return !existing || !isSameChunk(existing, chunk)
+    })
+    const knownMessageIds = new Set(existingRecords.flatMap(record => record.messageIds))
+    const affectedMessageIds = new Set(changedChunks.flatMap(chunk =>
+      chunk.messageIds.filter(id => !knownMessageIds.has(id))
+    ))
+    const newChunks = allChunks.filter(chunk =>
+      !existingById.has(chunk.id) ||
+      !isSameChunk(existingById.get(chunk.id)!, chunk) ||
+      chunk.messageIds.some(id => affectedMessageIds.has(id))
+    )
+    const chunkIdsToEmbed = new Set(newChunks.map(chunk => chunk.id))
+    const preserved = existingRecords.filter(record =>
+      allChunksById.has(record.id) &&
+      !chunkIdsToEmbed.has(record.id) &&
+      !record.messageIds.some(id => affectedMessageIds.has(id))
+    )
 
     if (newChunks.length === 0) {
-      return { chunkCount: store.size(), storedAt: person.ragIndexedAt || new Date().toISOString(), newCount: 0 }
+      if (preserved.length !== existingRecords.length) {
+        await store.save(person.id, preserved)
+      }
+      return {
+        chunkCount: preserved.length,
+        storedAt: preserved.length === existingRecords.length
+          ? person.ragIndexedAt || new Date().toISOString()
+          : new Date().toISOString(),
+        newCount: 0
+      }
     }
 
-    onProgress?.({ current: 0, total: newChunks.length, stage: `发现 ${newChunks.length} 个新片段` })
+    onProgress?.({ current: 0, total: newChunks.length, stage: `发现 ${newChunks.length} 个新或变化的片段` })
 
     const records: VectorRecord[] = []
     const total = newChunks.length
@@ -111,23 +149,19 @@ export class RagService {
       signal
     )
 
-    if (errors.length > 0) console.error('[rag] embedding errors:', errors.map(e => e.message))
+    if (errors.length > 0) {
+      if (signal?.aborted) throw new Error('已取消')
+      throw new Error(`有 ${errors.length} 批向量生成失败，索引未更新：${errors[0].message}`)
+    }
     onProgress?.({ current: total, total, stage: `合并索引中...` })
 
-    // Merge with existing
-    const merged = [...store.list().map(c => {
-      const existing = store.list().find(r => r.id === c.id)
-      return existing ? { ...c, vector: (existing as any).vector } : c
-    }), ...records]
-
-    // Deduplicate by id
-    const seen = new Set<string>()
-    const deduped: VectorRecord[] = []
-    for (const r of merged) {
-      if (seen.has(r.id)) continue
-      seen.add(r.id)
-      deduped.push(r as VectorRecord)
-    }
+    const mergedById = new Map<string, VectorRecord>(
+      preserved.map(record => [record.id, record] as const)
+    )
+    for (const record of records) mergedById.set(record.id, record)
+    const deduped = [...mergedById.values()].sort((a, b) =>
+      new Date(a.startTimestamp).getTime() - new Date(b.startTimestamp).getTime()
+    )
 
     await store.save(person.id, deduped)
     return { chunkCount: deduped.length, storedAt: new Date().toISOString(), newCount: newChunks.length }

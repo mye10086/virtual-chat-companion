@@ -16,6 +16,34 @@ export interface VectorStore {
   size(): number
   clear(): void
   list(): MemoryChunk[]
+  listRecords(): VectorRecord[]
+}
+
+function isValidVector(vector: unknown): vector is number[] {
+  return Array.isArray(vector) && vector.length > 0 && vector.every(value =>
+    typeof value === 'number' && Number.isFinite(value)
+  )
+}
+
+function isValidRecord(record: unknown): record is VectorRecord {
+  if (!record || typeof record !== 'object') return false
+  const candidate = record as Partial<VectorRecord>
+  return typeof candidate.id === 'string' &&
+    typeof candidate.text === 'string' &&
+    typeof candidate.startTimestamp === 'string' &&
+    typeof candidate.endTimestamp === 'string' &&
+    Array.isArray(candidate.senderNames) &&
+    Array.isArray(candidate.messageIds) &&
+    isValidVector(candidate.vector)
+}
+
+function cloneRecord(record: VectorRecord): VectorRecord {
+  return {
+    ...record,
+    senderNames: [...record.senderNames],
+    messageIds: [...record.messageIds],
+    vector: [...record.vector]
+  }
 }
 
 function dot(a: number[], b: number[]): number {
@@ -54,7 +82,10 @@ export class JsonVectorStore implements VectorStore {
       return
     }
     try {
-      this.records = JSON.parse(raw)
+      const parsed: unknown = JSON.parse(raw)
+      if (!Array.isArray(parsed)) throw new Error('向量索引不是数组')
+      // 旧版本可能写入缺失 vector 的记录；忽略损坏项，增量更新会重新生成。
+      this.records = parsed.filter(isValidRecord).map(cloneRecord)
       this.magnitudes = this.records.map(r => magnitude(r.vector))
     } catch {
       this.records = []
@@ -63,10 +94,14 @@ export class JsonVectorStore implements VectorStore {
   }
 
   async save(personId: string, records: VectorRecord[]): Promise<void> {
+    if (!records.every(isValidRecord)) {
+      throw new Error('拒绝保存缺失或无效向量的索引')
+    }
     const path = await vectorsFile(personId)
-    await window.electronAPI.saveJson(path, JSON.stringify(records))
-    this.records = records
-    this.magnitudes = records.map(r => magnitude(r.vector))
+    const snapshots = records.map(cloneRecord)
+    await window.electronAPI.saveJson(path, JSON.stringify(snapshots))
+    this.records = snapshots
+    this.magnitudes = snapshots.map(r => magnitude(r.vector))
   }
 
   search(queryVector: number[], topK: number): SearchResult[] {
@@ -97,6 +132,10 @@ export class JsonVectorStore implements VectorStore {
 
   size(): number {
     return this.records.length
+  }
+
+  listRecords(): VectorRecord[] {
+    return this.records.map(cloneRecord)
   }
 
   list(): MemoryChunk[] {
