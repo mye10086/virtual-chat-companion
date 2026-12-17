@@ -2,60 +2,16 @@ import { app, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { spawn } from 'child_process'
+import { pathToFileURL } from 'url'
 import { parseWechatMsgJson, combineWechatMsgImports } from './wechatMsgImport'
+import { resolveUserDataPath } from './dataDirectory'
+import { FileAccessGuard } from './fileAccess'
 
-const CUSTOM_USER_DATA = 'G:/test2-data'
+const userDataPath = resolveUserDataPath({ defaultPath: app.getPath('userData') })
+fs.mkdirSync(userDataPath, { recursive: true })
+app.setPath('userData', userDataPath)
 
-function copyDirRecursive(src, dest) {
-  if (!fs.existsSync(src)) return
-  if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true })
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const srcPath = path.join(src, entry.name)
-    const destPath = path.join(dest, entry.name)
-    if (entry.isDirectory()) {
-      copyDirRecursive(srcPath, destPath)
-    } else {
-      fs.copyFileSync(srcPath, destPath)
-    }
-  }
-}
-
-function migrateOldUserData() {
-  const oldRoot = path.join(app.getPath('appData'), 'virtual-chat-companion')
-  const newRoot = CUSTOM_USER_DATA
-  const subdirs = ['data', 'avatars', 'emojis']
-  const flagFile = path.join(newRoot, '.migrated')
-
-  if (fs.existsSync(flagFile)) return
-  if (!fs.existsSync(newRoot)) fs.mkdirSync(newRoot, { recursive: true })
-
-  let migrated = false
-  for (const sub of subdirs) {
-    const oldPath = path.join(oldRoot, sub)
-    const newPath = path.join(newRoot, sub)
-    if (fs.existsSync(oldPath) && !fs.existsSync(newPath)) {
-      try {
-        copyDirRecursive(oldPath, newPath)
-        migrated = true
-        console.log(`[migration] copied ${oldPath} -> ${newPath}`)
-      } catch (err) {
-        console.error(`[migration] failed copying ${oldPath}:`, err)
-      }
-    }
-  }
-
-  fs.writeFileSync(flagFile, new Date().toISOString(), 'utf-8')
-  if (migrated) {
-    console.log(`[migration] done. Old data still at ${oldRoot}, you may delete it manually.`)
-  }
-}
-
-if (!fs.existsSync(CUSTOM_USER_DATA)) {
-  fs.mkdirSync(CUSTOM_USER_DATA, { recursive: true })
-}
-migrateOldUserData()
-app.setPath('userData', CUSTOM_USER_DATA)
-
+const fileAccess = new FileAccessGuard(() => app.getPath('userData'))
 let mainWindow = null
 let forceQuit = false
 let activeWechatExport = null
@@ -128,6 +84,31 @@ function waitForExportManifest(taskDir, child) {
   })
 }
 
+function registerPersistedMedia() {
+  const readJson = (name, fallback) => {
+    try {
+      const filePath = path.join(app.getPath('userData'), 'data', name)
+      return fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf-8')) : fallback
+    } catch {
+      return fallback
+    }
+  }
+
+  const persons = readJson('digital-persons.json', [])
+  if (Array.isArray(persons)) {
+    for (const person of persons) {
+      fileAccess.allowMediaFile(person?.avatarPath)
+      if (!Array.isArray(person?.chatHistory)) continue
+      for (const message of person.chatHistory) {
+        fileAccess.allowMediaFile(message?.imagePath)
+        fileAccess.allowMediaFile(message?.emojiPath)
+      }
+    }
+  }
+  const settings = readJson('settings.json', {})
+  fileAccess.allowMediaFile(settings?.userAvatarPath)
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -155,9 +136,18 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  registerPersistedMedia()
   protocol.handle('local-file', (request) => {
-    const filePath = decodeURIComponent(request.url.replace('local-file:///', ''))
-    return net.fetch('file:///' + filePath)
+    try {
+      const filePath = decodeURIComponent(request.url.replace('local-file:///', ''))
+      const allowedPath = fileAccess.assertMediaFile(filePath)
+      if (!fs.existsSync(allowedPath) || !fs.statSync(allowedPath).isFile()) {
+        return new Response('Not found', { status: 404 })
+      }
+      return net.fetch(pathToFileURL(allowedPath).href)
+    } catch {
+      return new Response('Forbidden', { status: 403 })
+    }
   })
 
   createWindow()
@@ -364,6 +354,7 @@ ipcMain.handle('start-wechat-export', async () => {
     const importRoot = path.join(app.getPath('userData'), 'imports')
     fs.mkdirSync(importRoot, { recursive: true })
     taskDir = fs.mkdtempSync(path.join(importRoot, 'wechat-'))
+    fileAccess.allowMediaRoot(taskDir)
 
     const child = spawn(exporter.python, [exporter.script, '--vcc-task-dir', taskDir], {
       cwd: exporter.root,
@@ -420,6 +411,7 @@ ipcMain.handle('select-wechat-data-dir', async () => {
   })
   if (!result.canceled && result.filePaths.length > 0) {
     const dirPath = result.filePaths[0]
+    fileAccess.allowMediaRoot(dirPath)
 
     try {
       const textsDir = path.join(dirPath, 'texts')
@@ -473,48 +465,63 @@ ipcMain.handle('get-app-data-path', () => {
 })
 
 ipcMain.handle('save-json', (_, filePath, data) => {
-  const dir = path.dirname(filePath)
+  const allowedPath = fileAccess.assertAppPath(filePath)
+  if (typeof data !== 'string') throw new Error('JSON 数据必须是字符串')
+  const dir = path.dirname(allowedPath)
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true })
   }
-  fs.writeFileSync(filePath, data, 'utf-8')
+  fs.writeFileSync(allowedPath, data, 'utf-8')
+  if (path.basename(allowedPath) === 'digital-persons.json' || path.basename(allowedPath) === 'settings.json') {
+    registerPersistedMedia()
+  }
   return true
 })
 
 ipcMain.handle('read-json', (_, filePath) => {
-  if (fs.existsSync(filePath)) {
-    return fs.readFileSync(filePath, 'utf-8')
+  const allowedPath = fileAccess.assertAppPath(filePath)
+  if (fs.existsSync(allowedPath)) {
+    return fs.readFileSync(allowedPath, 'utf-8')
   }
   return null
 })
 
 ipcMain.handle('read-file-as-base64', (_, filePath) => {
-  if (!fs.existsSync(filePath)) return null
-  const buffer = fs.readFileSync(filePath)
+  const allowedPath = fileAccess.assertMediaFile(filePath)
+  if (!fs.existsSync(allowedPath) || !fs.statSync(allowedPath).isFile()) return null
+  const buffer = fs.readFileSync(allowedPath)
   return buffer.toString('base64')
 })
 
 ipcMain.handle('copy-file', (_, src, destDir, newName) => {
-  const dest = path.join(destDir, newName)
-  if (!fs.existsSync(destDir)) {
-    fs.mkdirSync(destDir, { recursive: true })
+  const sourcePath = fileAccess.assertMediaFile(src)
+  const destinationDir = fileAccess.assertAppPath(destDir)
+  if (typeof newName !== 'string' || !newName || path.basename(newName) !== newName) {
+    throw new Error('目标文件名无效')
   }
-  fs.copyFileSync(src, dest)
+  const dest = fileAccess.assertAppPath(path.join(destinationDir, newName))
+  if (!fs.existsSync(destinationDir)) {
+    fs.mkdirSync(destinationDir, { recursive: true })
+  }
+  fs.copyFileSync(sourcePath, dest)
+  fileAccess.allowMediaFile(dest)
   return dest
 })
 
 ipcMain.handle('delete-file', (_, filePath) => {
-  if (fs.existsSync(filePath)) {
-    fs.unlinkSync(filePath)
+  const allowedPath = fileAccess.assertAppPath(filePath)
+  if (fs.existsSync(allowedPath) && fs.statSync(allowedPath).isFile()) {
+    fs.unlinkSync(allowedPath)
     return true
   }
   return false
 })
 
 ipcMain.handle('list-files', (_, dirPath) => {
-  if (!fs.existsSync(dirPath)) return []
-  return fs.readdirSync(dirPath).filter(name => {
-    const full = path.join(dirPath, name)
+  const allowedPath = fileAccess.assertAppPath(dirPath)
+  if (!fs.existsSync(allowedPath)) return []
+  return fs.readdirSync(allowedPath).filter(name => {
+    const full = path.join(allowedPath, name)
     return fs.statSync(full).isFile()
   })
 })
@@ -527,7 +534,9 @@ ipcMain.handle('select-image-file', async () => {
     ]
   })
   if (!result.canceled && result.filePaths.length > 0) {
-    return result.filePaths[0]
+    const filePath = result.filePaths[0]
+    fileAccess.allowMediaFile(filePath)
+    return filePath
   }
   return null
 })

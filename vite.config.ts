@@ -7,34 +7,36 @@ import path from 'path'
 export default defineConfig({
   plugins: [
     react(),
-    electron([
-      {
-        entry: 'electron/main.js',
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            rollupOptions: {
-              external: ['electron']
+    ...(!process.env.VITEST ? [
+      electron([
+        {
+          entry: 'electron/main.js',
+          vite: {
+            build: {
+              outDir: 'dist-electron',
+              rollupOptions: {
+                external: ['electron']
+              }
             }
           }
-        }
-      },
-      {
-        entry: 'electron/preload.js',
-        onstart(args) {
-          args.reload()
         },
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            rollupOptions: {
-              external: ['electron']
+        {
+          entry: 'electron/preload.js',
+          onstart(args) {
+            args.reload()
+          },
+          vite: {
+            build: {
+              outDir: 'dist-electron',
+              rollupOptions: {
+                external: ['electron']
+              }
             }
           }
         }
-      }
-    ]),
-    renderer()
+      ]),
+      renderer()
+    ] : [])
   ],
   server: {
     port: 5173,
