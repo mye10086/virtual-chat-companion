@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { DigitalPerson, AppSettings, ConversationMessage, ApiConfig } from './types'
+import { DigitalPerson, AppSettings, ConversationMessage } from './types'
 import Sidebar from './components/Sidebar'
 import ChatWindow from './components/ChatWindow'
 import SettingsPage from './components/SettingsPage'
 import ImportPage from './components/ImportPage'
 import { StorageService } from './services/storage'
 import { UserPersonaService } from './services/userPersona'
+import { KeyedSerialQueue } from './services/keyedSerialQueue'
+import { appendToConversation } from './services/conversation'
 
 type Page = 'chat' | 'settings' | 'import'
 
@@ -14,34 +16,59 @@ function App() {
   const [digitalPersons, setDigitalPersons] = useState<DigitalPerson[]>([])
   const [activePersonId, setActivePersonId] = useState<string | null>(null)
   const [conversations, setConversations] = useState<Record<string, ConversationMessage[]>>({})
+  const [typingPersons, setTypingPersons] = useState<Record<string, boolean>>({})
   const [settings, setSettings] = useState<AppSettings>({ apiConfigs: [], activeDigitalPersonId: null })
   const [loading, setLoading] = useState(true)
-  const [isAiTyping, setIsAiTyping] = useState(false)
   const [showCloseDialog, setShowCloseDialog] = useState(false)
   const [closeDialogLoading, setCloseDialogLoading] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
-  const sendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pendingRef = useRef<ConversationMessage[]>([])
-  const latestConvRef = useRef<Record<string, ConversationMessage[]>>({})
-  const sendVersionRef = useRef(0)
-  const proactiveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const addProactiveMessages = useCallback(async (personId: string, text: string) => {
-    const parts = text.split('|||').flatMap((p: string) => p.split(/\n+/)).map((p: string) => p.trim()).filter((p: string) => p.length > 0)
-    if (parts.length === 0) return
-    const msgs: ConversationMessage[] = parts.map(part => ({
-      id: crypto.randomUUID(), role: 'assistant' as const, content: part,
-      timestamp: new Date().toISOString()
-    }))
-    setConversations(prev => {
-      const conv = [...(prev[personId] || []), ...msgs]
-      return { ...prev, [personId]: conv }
+  const conversationsRef = useRef<Record<string, ConversationMessage[]>>({})
+  const digitalPersonsRef = useRef<DigitalPerson[]>([])
+  const settingsRef = useRef(settings)
+  const sendTimersRef = useRef<Record<string, ReturnType<typeof setTimeout> | null>>({})
+  const userVersionsRef = useRef<Record<string, number>>({})
+  const handledVersionsRef = useRef<Record<string, number>>({})
+  const personGenerationsRef = useRef<Record<string, number>>({})
+  const storageChainsRef = useRef(new Map<string, Promise<void>>())
+  const proactivePendingRef = useRef(new Set<string>())
+  const proactiveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const messageQueueRef = useRef<KeyedSerialQueue | null>(null)
+
+  if (!messageQueueRef.current) {
+    messageQueueRef.current = new KeyedSerialQueue((personId, busy) => {
+      setTypingPersons(prev => {
+        if (Boolean(prev[personId]) === busy) return prev
+        const next = { ...prev }
+        if (busy) next[personId] = true
+        else delete next[personId]
+        return next
+      })
     })
-    await StorageService.saveConversation(personId, [...(conversations[personId] || []), ...msgs])
-  }, [conversations])
+  }
+
+  const enqueueStorageOperation = useCallback((personId: string, operation: () => Promise<void>) => {
+    const previous = storageChainsRef.current.get(personId) || Promise.resolve()
+    const next = previous.catch(() => undefined).then(operation)
+    storageChainsRef.current.set(personId, next)
+    return next
+  }, [])
+
+  const appendConversationMessages = useCallback((personId: string, messages: ConversationMessage[]) => {
+    if (messages.length === 0) return
+    conversationsRef.current = appendToConversation(conversationsRef.current, personId, messages)
+    const updated = conversationsRef.current[personId]
+    setConversations(conversationsRef.current)
+
+    void enqueueStorageOperation(
+      personId,
+      () => StorageService.saveConversation(personId, updated)
+    ).catch(err => console.error(`保存 ${personId} 的会话失败:`, err))
+  }, [enqueueStorageOperation])
 
   const activePerson = digitalPersons.find(p => p.id === activePersonId) || null
   const activeConversation = activePersonId ? conversations[activePersonId] || [] : []
+  const isAiTyping = activePersonId ? Boolean(typingPersons[activePersonId]) : false
 
   useEffect(() => {
     loadData()
@@ -51,9 +78,57 @@ function App() {
     window.electronAPI.onBeforeClose(() => setShowCloseDialog(true))
   }, [])
 
-  // 主动聊天定时器
+  const requestProactiveChat = useCallback((personId: string, automatic = false) => {
+    const queue = messageQueueRef.current!
+    const apiConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
+    if (!apiConfig || proactivePendingRef.current.has(personId)) return
+
+    if (automatic) {
+      const hasPendingReply = (userVersionsRef.current[personId] || 0) !== (handledVersionsRef.current[personId] || 0)
+      if (hasPendingReply || sendTimersRef.current[personId] || queue.isBusy(personId)) return
+    }
+
+    proactivePendingRef.current.add(personId)
+    const generation = personGenerationsRef.current[personId] || 0
+
+    void queue.enqueue(personId, async () => {
+      if ((personGenerationsRef.current[personId] || 0) !== generation) return
+      const person = digitalPersonsRef.current.find(p => p.id === personId)
+      const currentConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
+      if (!person || !currentConfig) return
+
+      const startingUserVersion = userVersionsRef.current[personId] || 0
+      try {
+        const { AiService } = await import('./services/ai')
+        const text = await AiService.proactiveChat(
+          person,
+          conversationsRef.current[personId] || [],
+          currentConfig
+        )
+        if ((personGenerationsRef.current[personId] || 0) !== generation) return
+        // A new user message takes priority over a proactive reply based on older context.
+        if ((userVersionsRef.current[personId] || 0) !== startingUserVersion) return
+
+        const parts = text.split('|||').flatMap(p => p.split(/\n+/)).map(p => p.trim()).filter(Boolean)
+        appendConversationMessages(personId, parts.map(part => ({
+          id: crypto.randomUUID(),
+          role: 'assistant' as const,
+          content: part,
+          timestamp: new Date().toISOString()
+        })))
+      } catch (err) {
+        console.error('proactive chat failed:', err)
+      }
+    }).catch(err => console.error('主动聊天队列执行失败:', err))
+      .finally(() => proactivePendingRef.current.delete(personId))
+  }, [appendConversationMessages])
+
+  // 主动聊天定时器；真正的生成任务仍按角色串行执行。
   useEffect(() => {
-    if (proactiveTimerRef.current) { clearTimeout(proactiveTimerRef.current); proactiveTimerRef.current = null }
+    if (proactiveTimerRef.current) {
+      clearTimeout(proactiveTimerRef.current)
+      proactiveTimerRef.current = null
+    }
     if (isAiTyping || !activePersonId || !activePerson) return
     const mode = activePerson.activeMode
     if (!mode || mode === 'off') return
@@ -62,26 +137,20 @@ function App() {
     const [min, max] = ranges[mode]
     const delay = (min + Math.random() * (max - min)) * 60000
 
-    proactiveTimerRef.current = setTimeout(async () => {
-      const apiConfig = settings.apiConfigs.find(c => c.isActive)
-      if (!apiConfig?.apiKey) return
-      try {
-        const { AiService } = await import('./services/ai')
-        const conv = conversations[activePersonId] || []
-        const text = await AiService.proactiveChat(activePerson, conv, apiConfig)
-        if (text) await addProactiveMessages(activePersonId, text)
-      } catch (err) {
-        console.error('proactive chat failed:', err)
-      }
+    proactiveTimerRef.current = setTimeout(() => {
+      proactiveTimerRef.current = null
+      requestProactiveChat(activePersonId, true)
     }, delay)
-    return () => { if (proactiveTimerRef.current) clearTimeout(proactiveTimerRef.current) }
-  }, [isAiTyping, activePersonId, activePerson?.activeMode, addProactiveMessages])
+    return () => {
+      if (proactiveTimerRef.current) clearTimeout(proactiveTimerRef.current)
+    }
+  }, [isAiTyping, activePersonId, activePerson?.activeMode, conversations, requestProactiveChat])
 
   const handleCloseWithUpdate = async () => {
     setCloseDialogLoading(true)
     const apiConfig = settings.apiConfigs.find(c => c.isActive && c.apiKey)
     if (apiConfig?.apiKey) {
-      const allConvs = { ...conversations }
+      const allConvs = { ...conversationsRef.current }
       for (const person of digitalPersons) {
         if (!person.userName) continue
         const convs = allConvs[person.id] || []
@@ -125,6 +194,9 @@ function App() {
       const savedSettings = await StorageService.loadSettings()
       const savedConversations = await StorageService.loadAllConversations()
 
+      digitalPersonsRef.current = persons
+      settingsRef.current = savedSettings
+      conversationsRef.current = savedConversations
       setDigitalPersons(persons)
       setSettings(savedSettings)
       setConversations(savedConversations)
@@ -142,35 +214,53 @@ function App() {
   }
 
   const handleImportComplete = useCallback(async (person: DigitalPerson) => {
-    const exists = digitalPersons.some(p => p.id === person.id)
+    const current = digitalPersonsRef.current
+    const exists = current.some(p => p.id === person.id)
     const updated = exists
-      ? digitalPersons.map(p => p.id === person.id ? person : p)
-      : [...digitalPersons, person]
+      ? current.map(p => p.id === person.id ? person : p)
+      : [...current, person]
+    digitalPersonsRef.current = updated
     setDigitalPersons(updated)
     setActivePersonId(person.id)
 
-    const newSettings = { ...settings, activeDigitalPersonId: person.id }
+    const newSettings = { ...settingsRef.current, activeDigitalPersonId: person.id }
+    settingsRef.current = newSettings
     setSettings(newSettings)
     await StorageService.saveSettings(newSettings)
     await StorageService.saveDigitalPersons(updated)
 
     setCurrentPage('chat')
-  }, [digitalPersons, settings])
+  }, [])
 
   const handleSelectPerson = useCallback(async (personId: string) => {
     setActivePersonId(personId)
-    const newSettings = { ...settings, activeDigitalPersonId: personId }
+    const newSettings = { ...settingsRef.current, activeDigitalPersonId: personId }
+    settingsRef.current = newSettings
     setSettings(newSettings)
     await StorageService.saveSettings(newSettings)
-  }, [settings])
+  }, [])
 
   const handleDeletePerson = useCallback(async (personId: string) => {
-    const updated = digitalPersons.filter(p => p.id !== personId)
+    const timer = sendTimersRef.current[personId]
+    if (timer) clearTimeout(timer)
+    delete sendTimersRef.current[personId]
+    personGenerationsRef.current[personId] = (personGenerationsRef.current[personId] || 0) + 1
+    delete userVersionsRef.current[personId]
+    delete handledVersionsRef.current[personId]
+
+    const updated = digitalPersonsRef.current.filter(p => p.id !== personId)
+    digitalPersonsRef.current = updated
     setDigitalPersons(updated)
 
-    const newConversations = { ...conversations }
+    const newConversations = { ...conversationsRef.current }
     delete newConversations[personId]
+    conversationsRef.current = newConversations
     setConversations(newConversations)
+    setTypingPersons(prev => {
+      const next = { ...prev }
+      delete next[personId]
+      return next
+    })
 
     let newActiveId = activePersonId
     if (activePersonId === personId) {
@@ -178,56 +268,40 @@ function App() {
       setActivePersonId(newActiveId)
     }
 
-    const newSettings = { ...settings, activeDigitalPersonId: newActiveId }
+    const newSettings = { ...settingsRef.current, activeDigitalPersonId: newActiveId }
+    settingsRef.current = newSettings
     setSettings(newSettings)
 
     await StorageService.saveDigitalPersons(updated)
     await StorageService.saveSettings(newSettings)
-    await StorageService.deleteConversation(personId)
-  }, [digitalPersons, conversations, activePersonId, settings])
+    await enqueueStorageOperation(personId, () => StorageService.deleteConversation(personId))
+  }, [activePersonId, enqueueStorageOperation])
 
-  const handleSendMessage = useCallback(async (content: string, isEmoji: boolean, emojiPath?: string) => {
-    if (!activePersonId || !activePerson) return
+  const enqueueAiReply = useCallback((personId: string) => {
+    const queue = messageQueueRef.current!
+    const generation = personGenerationsRef.current[personId] || 0
 
-    const userMsg: ConversationMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content,
-      timestamp: new Date().toISOString(),
-      isEmoji,
-      emojiPath
-    }
+    void queue.enqueue(personId, async () => {
+      if ((personGenerationsRef.current[personId] || 0) !== generation) return
+      const targetVersion = userVersionsRef.current[personId] || 0
+      if (targetVersion === 0 || targetVersion === (handledVersionsRef.current[personId] || 0)) return
 
-    const updatedConv = [...activeConversation, userMsg]
-    const newConversations = { ...conversations, [activePersonId]: updatedConv }
-    setConversations(newConversations)
-    latestConvRef.current = newConversations
-    await StorageService.saveConversation(activePersonId, updatedConv)
+      const person = digitalPersonsRef.current.find(p => p.id === personId)
+      if (!person) return
+      const currentConv = conversationsRef.current[personId] || []
 
-    // 加入缓冲区，2 秒内无新消息才发送
-    pendingRef.current.push(userMsg)
-    if (sendTimerRef.current) clearTimeout(sendTimerRef.current)
-    const myVersion = ++sendVersionRef.current
-    sendTimerRef.current = setTimeout(async () => {
-      if (myVersion !== sendVersionRef.current) return // 有更新的定时器，跳过
-      const pending = pendingRef.current
-      pendingRef.current = []
-      if (pending.length === 0) return
-
-      const activeApiConfig = settings.apiConfigs.find(c => c.isActive)
-      if (!activeApiConfig) return
-
-      setIsAiTyping(true)
-
-      const currentConv = latestConvRef.current[activePersonId] || activeConversation
       try {
+        const apiConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
+        if (!apiConfig) throw new Error('未配置可用的 API Key，请在设置页面启用一个已填 Key 的聊天接口')
+
         const { AiService } = await import('./services/ai')
         const reply = await AiService.chat(
-          activePerson,
+          person,
           currentConv,
-          activeApiConfig,
-          settings.aliyunConfig
+          apiConfig,
+          settingsRef.current.aliyunConfig
         )
+        if ((personGenerationsRef.current[personId] || 0) !== generation) return
 
         const aiMsgs: ConversationMessage[] = reply.messages.map(bubble => ({
           id: crypto.randomUUID(),
@@ -239,40 +313,58 @@ function App() {
           isImage: bubble.image ? true : false,
           imagePath: bubble.image || undefined
         }))
-
-        const finalConv = [...currentConv, ...aiMsgs]
-        const finalConversations = { ...newConversations, [activePersonId]: finalConv }
-        setConversations(finalConversations)
-        await StorageService.saveConversation(activePersonId, finalConv)
+        appendConversationMessages(personId, aiMsgs)
+        handledVersionsRef.current[personId] = targetVersion
       } catch (err) {
-        const errorMsg: ConversationMessage = {
+        if ((personGenerationsRef.current[personId] || 0) !== generation) return
+        appendConversationMessages(personId, [{
           id: crypto.randomUUID(),
           role: 'assistant',
           content: `[错误] AI 回复失败: ${err instanceof Error ? err.message : '未知错误'}。请检查 API 配置或网络。`,
           timestamp: new Date().toISOString()
-        }
-        const finalConv = [...currentConv, errorMsg]
-        const finalConversations = { ...newConversations, [activePersonId]: finalConv }
-        setConversations(finalConversations)
-        await StorageService.saveConversation(activePersonId, finalConv)
-      } finally {
-        setIsAiTyping(false)
+        }])
+        handledVersionsRef.current[personId] = targetVersion
       }
+    }).catch(err => console.error(`${personId} 的消息队列执行失败:`, err))
+  }, [appendConversationMessages])
+
+  const handleSendMessage = useCallback((content: string, isEmoji: boolean, emojiPath?: string) => {
+    if (!activePersonId || !digitalPersonsRef.current.some(p => p.id === activePersonId)) return
+    const personId = activePersonId
+    const userMsg: ConversationMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content,
+      timestamp: new Date().toISOString(),
+      isEmoji,
+      emojiPath
+    }
+
+    appendConversationMessages(personId, [userMsg])
+    userVersionsRef.current[personId] = (userVersionsRef.current[personId] || 0) + 1
+
+    const previousTimer = sendTimersRef.current[personId]
+    if (previousTimer) clearTimeout(previousTimer)
+    sendTimersRef.current[personId] = setTimeout(() => {
+      sendTimersRef.current[personId] = null
+      enqueueAiReply(personId)
     }, 3000)
-  }, [activePersonId, activePerson, conversations, settings.apiConfigs, settings.aliyunConfig])
+  }, [activePersonId, appendConversationMessages, enqueueAiReply])
 
   const handleSaveSettings = useCallback(async (newSettings: AppSettings) => {
+    settingsRef.current = newSettings
     setSettings(newSettings)
     await StorageService.saveSettings(newSettings)
   }, [])
 
   const handleUpdatePerson = useCallback(async (updated: DigitalPerson) => {
-    const newList = digitalPersons.map(p => p.id === updated.id ? updated : p)
+    const newList = digitalPersonsRef.current.map(p => p.id === updated.id ? updated : p)
+    digitalPersonsRef.current = newList
     setDigitalPersons(newList)
     await StorageService.saveDigitalPersons(newList)
-  }, [digitalPersons])
+  }, [])
 
-  const activeApiConfig = settings.apiConfigs.find(c => c.isActive)
+  const activeApiConfig = settings.apiConfigs.find(c => c.isActive && c.apiKey.trim())
 
   if (loading) {
     return (
@@ -315,20 +407,8 @@ function App() {
             activeApiConfig={activeApiConfig}
             aliyunConfig={settings.aliyunConfig}
             onUpdatePerson={handleUpdatePerson}
-            onProactiveChat={activePerson?.activeMode && activePerson.activeMode !== 'off' ? async () => {
-              const apiConfig = settings.apiConfigs.find(c => c.isActive)
-              if (!apiConfig?.apiKey || !activePersonId) return
-              setIsAiTyping(true)
-              try {
-                const { AiService } = await import('./services/ai')
-                const conv = conversations[activePersonId] || []
-                const text = await AiService.proactiveChat(activePerson, conv, apiConfig)
-                if (text) await addProactiveMessages(activePersonId, text)
-              } catch (err) {
-                console.error('proactive chat failed:', err)
-              } finally {
-                setIsAiTyping(false)
-              }
+            onProactiveChat={activePerson?.activeMode && activePerson.activeMode !== 'off' ? () => {
+              if (activePersonId) requestProactiveChat(activePersonId)
             } : undefined}
           />
         )}

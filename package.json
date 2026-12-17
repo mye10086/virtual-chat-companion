@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "electron:dev": "vite",
     "electron:build": "vite build && electron-builder",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "react": "^18.2.0",
@@ -28,6 +29,7 @@
     "vite": "^5.0.8",
     "vite-plugin-electron": "^0.28.0",
     "vite-plugin-electron-renderer": "^0.14.5",
+    "vitest": "^3.2.4",
     "wait-on": "^7.2.0"
   },
   "build": {
