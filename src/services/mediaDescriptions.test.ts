@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AliyunConfig, ChatMessage } from '../types'
-import { AliyunService } from './aliyun'
+import { ApiConfig, ChatMessage } from '../types'
+import { DeepSeekService } from './deepseek'
 import { EmojiDescService } from './emojiDesc'
 import { ImageDescService } from './imageDesc'
 
-const config: AliyunConfig = {
+const config: ApiConfig = {
+  id: 'deepseek',
+  name: 'DeepSeek',
+  apiUrl: 'https://api.deepseek.com',
   apiKey: 'test-key',
-  endpoint: 'https://example.invalid',
-  embeddingModel: 'test-embedding',
-  visionModel: 'test-vision'
+  model: 'deepseek-flash',
+  isActive: true
 }
 const saveJson = vi.fn(async () => true)
 const readFileAsBase64 = vi.fn<(filePath: string) => Promise<string | null>>(async () => 'aW1hZ2U=')
@@ -46,7 +48,7 @@ afterEach(() => {
 
 describe('media description failure handling', () => {
   it('does not save a partial image cache when any recognition fails', async () => {
-    vi.spyOn(AliyunService, 'describeImage')
+    vi.spyOn(DeepSeekService, 'describeImage')
       .mockResolvedValueOnce('有效描述')
       .mockRejectedValueOnce(new Error('模拟识别失败'))
 
@@ -57,7 +59,7 @@ describe('media description failure handling', () => {
   })
 
   it('does not save a partial emoji cache when any recognition fails', async () => {
-    vi.spyOn(AliyunService, 'describeImage')
+    vi.spyOn(DeepSeekService, 'describeImage')
       .mockResolvedValueOnce('有效描述')
       .mockRejectedValueOnce(new Error('模拟识别失败'))
 
@@ -69,7 +71,7 @@ describe('media description failure handling', () => {
 
   it('treats an unreadable image as a failure instead of a successful empty result', async () => {
     readFileAsBase64.mockResolvedValue(null)
-    const describe = vi.spyOn(AliyunService, 'describeImage')
+    const describe = vi.spyOn(DeepSeekService, 'describeImage')
 
     await expect(ImageDescService.buildDescriptions(
       'person', [imageMessage('missing')], config
@@ -80,7 +82,7 @@ describe('media description failure handling', () => {
 
   it('does not save partial results when the operation is cancelled', async () => {
     const controller = new AbortController()
-    vi.spyOn(AliyunService, 'describeImage').mockImplementation(async () => {
+    vi.spyOn(DeepSeekService, 'describeImage').mockImplementation(async () => {
       controller.abort()
       return '有效描述'
     })
@@ -92,7 +94,7 @@ describe('media description failure handling', () => {
   })
 
   it('saves the cache only after all descriptions succeed', async () => {
-    vi.spyOn(AliyunService, 'describeImage').mockResolvedValue('有效描述')
+    vi.spyOn(DeepSeekService, 'describeImage').mockResolvedValue('有效描述')
 
     await expect(EmojiDescService.buildDescriptions(
       'person', ['/emoji/one.png'], config

@@ -42,7 +42,7 @@ describe('normalizeSettings', () => {
       ],
       aliyunConfig: {
         apiKey: 'synthetic-aliyun-key', endpoint: 'https://dashscope.example.com/v1',
-        embeddingModel: 'text-embedding-v4', visionModel: 'qwen-vl-plus'
+        embeddingModel: 'text-embedding-v4'
       }
     }
 
@@ -57,7 +57,8 @@ describe('normalizeSettings', () => {
     expect(normalized.aliyunConfig).toMatchObject({
       apiKey: 'synthetic-aliyun-key',
       endpoint: 'https://dashscope.example.com/v1',
-      chatModel: 'qwen-plus-character'
+      chatModel: 'qwen-plus-character',
+      embeddingModel: 'qwen3.7-text-embedding'
     })
     expect(settings.apiConfigs[0].model).toBe('deepseek-chat')
   })

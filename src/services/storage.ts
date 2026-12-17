@@ -1,6 +1,6 @@
 import { DigitalPerson, AppSettings, ConversationMessage, EmojiItem } from '../types'
-import { getDefaultAliyunConfig } from './aliyun'
-import { DEFAULT_DEEPSEEK_MODEL } from './deepseek'
+import { DEFAULT_EMBEDDING_MODEL, getDefaultAliyunConfig } from './aliyun'
+import { DEFAULT_DEEPSEEK_MODEL, isOfficialDeepSeekConfig } from './deepseek'
 
 const DIGITAL_PERSONS_KEY = 'virtual_chat_digital_persons'
 const SETTINGS_KEY = 'virtual_chat_settings'
@@ -156,14 +156,14 @@ const DEFAULT_SETTINGS: AppSettings = {
 
 export function normalizeSettings(settings: AppSettings): AppSettings {
   const apiConfigs = (settings.apiConfigs || []).map(config => {
-    const isOfficialDeepSeek = config.apiUrl.includes('deepseek.com')
+    const isOfficialDeepSeek = isOfficialDeepSeekConfig(config)
     const needsModelMigration = !config.model || config.model === 'deepseek-chat' || config.model === 'deepseek-reasoner'
     return isOfficialDeepSeek && needsModelMigration
       ? { ...config, model: DEFAULT_DEEPSEEK_MODEL }
       : { ...config }
   })
 
-  while (apiConfigs.filter(config => config.apiUrl.includes('deepseek.com')).length < 3) {
+  while (apiConfigs.filter(isOfficialDeepSeekConfig).length < 3) {
     apiConfigs.push({
       id: `auto-ds-${Date.now()}-${apiConfigs.length}`,
       name: `DeepSeek (Key ${apiConfigs.length + 1})`,
@@ -175,10 +175,14 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
   }
 
   const aliyunDefaults = getDefaultAliyunConfig()
+  const savedEmbeddingModel = settings.aliyunConfig?.embeddingModel?.trim()
   const aliyunConfig = {
-    ...aliyunDefaults,
-    ...settings.aliyunConfig,
-    chatModel: settings.aliyunConfig?.chatModel?.trim() || aliyunDefaults.chatModel
+    apiKey: settings.aliyunConfig?.apiKey || '',
+    endpoint: settings.aliyunConfig?.endpoint || aliyunDefaults.endpoint,
+    chatModel: settings.aliyunConfig?.chatModel?.trim() || aliyunDefaults.chatModel,
+    embeddingModel: !savedEmbeddingModel || savedEmbeddingModel === 'text-embedding-v4'
+      ? DEFAULT_EMBEDDING_MODEL
+      : savedEmbeddingModel
   }
 
   return { ...settings, apiConfigs, aliyunConfig }

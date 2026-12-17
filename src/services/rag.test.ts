@@ -7,8 +7,7 @@ const files = new Map<string, string>()
 const config: AliyunConfig = {
   apiKey: 'test-key',
   endpoint: 'https://example.invalid',
-  embeddingModel: 'test-embedding',
-  visionModel: 'test-vision'
+  embeddingModel: 'test-embedding'
 }
 
 function message(id: string, senderName: string, content: string, seconds: number): ChatMessage {
@@ -59,7 +58,8 @@ describe('RagService incremental indexing', () => {
       message('m1', '甲', '第一条测试消息', 0),
       message('m2', '乙', '第二条测试消息', 120)
     ])
-    await RagService.buildIndex(original, config)
+    const built = await RagService.buildIndex(original, config)
+    original.ragEmbeddingModel = built.embeddingModel
     const before = JSON.parse(files.get('/data/vectors/person.json')!)
 
     original.chatHistory.push(message('m3', '甲', '第三条测试消息', 240))
@@ -83,7 +83,8 @@ describe('RagService incremental indexing', () => {
       message('m1', '甲', '连续对话的第一句', 0),
       message('m3', '乙', '另一人的回复', 120)
     ])
-    await RagService.buildIndex(original, config)
+    const built = await RagService.buildIndex(original, config)
+    original.ragEmbeddingModel = built.embeddingModel
 
     original.chatHistory.splice(1, 0, message('m2', '甲', '一分钟内追加的话', 30))
     const result = await RagService.buildIndexIncremental(original, config)
@@ -102,7 +103,8 @@ describe('RagService incremental indexing', () => {
       texts.map(() => [1, 1])
     )
     const original = person([message('m1', '甲', '已有的测试消息', 0)])
-    await RagService.buildIndex(original, config)
+    const built = await RagService.buildIndex(original, config)
+    original.ragEmbeddingModel = built.embeddingModel
     const path = '/data/vectors/person.json'
     const before = files.get(path)
 
@@ -112,5 +114,33 @@ describe('RagService incremental indexing', () => {
     await expect(RagService.buildIndexIncremental(original, config))
       .rejects.toThrow('索引未更新')
     expect(files.get(path)).toBe(before)
+  })
+
+  it('skips retrieval instead of querying an incompatible old index', async () => {
+    const embed = vi.spyOn(AliyunService, 'embed')
+
+    await expect(RagService.retrieve('person', '合成查询', config, 8, 'text-embedding-v4'))
+      .resolves.toEqual([])
+    expect(embed).not.toHaveBeenCalled()
+  })
+
+  it('refuses to mix an old index with a different embedding model', async () => {
+    vi.spyOn(AliyunService, 'embed').mockImplementation(async (_config, texts) =>
+      texts.map(() => [1, 1])
+    )
+    const original = person([message('m1', '甲', '已有的测试消息', 0)])
+    const built = await RagService.buildIndex(original, config)
+    original.ragEmbeddingModel = built.embeddingModel
+    const path = '/data/vectors/person.json'
+    const before = files.get(path)
+    const upgradedConfig = { ...config, embeddingModel: 'qwen3.7-text-embedding' }
+
+    await expect(RagService.buildIndexIncremental(original, upgradedConfig))
+      .rejects.toThrow('必须完整重建索引')
+    expect(files.get(path)).toBe(before)
+
+    const rebuilt = await RagService.buildIndex(original, upgradedConfig)
+    expect(rebuilt.embeddingModel).toBe('qwen3.7-text-embedding')
+    expect(JSON.parse(files.get(path)!)).toHaveLength(1)
   })
 })

@@ -33,6 +33,7 @@ export interface DigitalPerson {
   stylePersonaStatus?: FactsProfileStatus
   stylePersonaError?: string
   ragIndexedAt?: string
+  ragEmbeddingModel?: string
   ragChunkCount?: number
   ragStatus?: FactsProfileStatus
   ragError?: string
@@ -66,7 +67,6 @@ export interface AliyunConfig {
   endpoint: string
   chatModel?: string
   embeddingModel: string
-  visionModel: string
 }
 
 export interface AppSettings {

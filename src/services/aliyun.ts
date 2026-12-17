@@ -2,17 +2,20 @@ import { AliyunConfig } from '../types'
 
 const DEFAULT_ENDPOINT = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
 export const DEFAULT_CHAT_MODEL = 'qwen-plus-character'
-const DEFAULT_EMBEDDING_MODEL = 'text-embedding-v4'
-const DEFAULT_VISION_MODEL = 'qwen-vl-plus'
+export const DEFAULT_EMBEDDING_MODEL = 'qwen3.7-text-embedding'
+export const EMBEDDING_DIMENSIONS = 1024
 
 export function getDefaultAliyunConfig(): AliyunConfig {
   return {
     apiKey: '',
     endpoint: DEFAULT_ENDPOINT,
     chatModel: DEFAULT_CHAT_MODEL,
-    embeddingModel: DEFAULT_EMBEDDING_MODEL,
-    visionModel: DEFAULT_VISION_MODEL
+    embeddingModel: DEFAULT_EMBEDDING_MODEL
   }
+}
+
+export function getAliyunEmbeddingModel(config: AliyunConfig | undefined): string {
+  return config?.embeddingModel?.trim() || DEFAULT_EMBEDDING_MODEL
 }
 
 function ensureConfig(config: AliyunConfig | undefined): asserts config is AliyunConfig {
@@ -39,8 +42,9 @@ export class AliyunService {
         'Authorization': `Bearer ${config.apiKey.trim()}`
       },
       body: JSON.stringify({
-        model: config.embeddingModel || DEFAULT_EMBEDDING_MODEL,
+        model: getAliyunEmbeddingModel(config),
         input: texts,
+        dimensions: EMBEDDING_DIMENSIONS,
         encoding_format: 'float'
       }),
       signal
@@ -59,47 +63,4 @@ export class AliyunService {
       .map((item: any) => item.embedding as number[])
   }
 
-  static async describeImage(
-    config: AliyunConfig | undefined,
-    imageDataUrl: string,
-    contextHint?: string,
-    signal?: AbortSignal
-  ): Promise<string> {
-    ensureConfig(config)
-    const endpoint = config.endpoint.replace(/\/+$/, '')
-    const url = `${endpoint}/chat/completions`
-
-    const userText = contextHint
-      ? `请用一句中文描述这张图片的内容（不要加'这是一张图片'之类的废话，直接描述）。聊天上下文："${contextHint}"`
-      : `请用一句中文描述这张图片的内容（不要加'这是一张图片'之类的废话，直接描述）。`
-
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${config.apiKey.trim()}`
-      },
-      body: JSON.stringify({
-        model: config.visionModel || DEFAULT_VISION_MODEL,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'image_url', image_url: { url: imageDataUrl } },
-              { type: 'text', text: userText }
-            ]
-          }
-        ],
-        max_tokens: 150
-      }),
-      signal
-    })
-
-    if (!response.ok) {
-      const text = await response.text()
-      throw new Error(`阿里云视觉 API 失败 (${response.status}): ${text.slice(0, 200)}`)
-    }
-    const data = await response.json()
-    return (data.choices?.[0]?.message?.content || '').trim()
-  }
 }

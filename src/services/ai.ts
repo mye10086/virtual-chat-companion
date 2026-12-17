@@ -1,7 +1,7 @@
 import { DigitalPerson, ConversationMessage, AliyunConfig } from '../types'
 import { RagService } from './rag'
 import { EmojiDescService } from './emojiDesc'
-import { DEFAULT_CHAT_MODEL } from './aliyun'
+import { DEFAULT_CHAT_MODEL, getAliyunEmbeddingModel } from './aliyun'
 
 interface ChatResponse {
   messages: Array<{
@@ -36,11 +36,12 @@ export class AiService {
     const recentContext = context.slice(-20)
 
     let ragBlock = ''
-    if (person.ragIndexedAt && config.apiKey) {
+    const embeddingModel = getAliyunEmbeddingModel(config)
+    if (person.ragIndexedAt && person.ragEmbeddingModel === embeddingModel && config.apiKey) {
       const lastUserMsg = [...context].reverse().find(m => m.role === 'user' && !m.isEmoji && !m.isImage)
       if (lastUserMsg && lastUserMsg.content.length >= 2) {
         try {
-          const chunks = await RagService.retrieve(person.id, lastUserMsg.content, config, 8)
+          const chunks = await RagService.retrieve(person.id, lastUserMsg.content, config, 8, person.ragEmbeddingModel)
           if (chunks.length > 0) {
             ragBlock = `\n\n【相关历史记忆 - 仅供参考真实细节，绝不要原样照搬】\n${RagService.formatChunksForPrompt(chunks)}\n\n上面是从${person.name}的真实聊天记录里检索出的相关片段。如果对方问的事情在这些片段里出现过，你回复时要符合这些片段里的事实和细节；如果片段里没有，按事实档案处理。`
           }

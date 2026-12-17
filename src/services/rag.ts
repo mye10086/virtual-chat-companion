@@ -1,5 +1,5 @@
 import { ChatMessage, AliyunConfig, DigitalPerson } from '../types'
-import { AliyunService } from './aliyun'
+import { AliyunService, getAliyunEmbeddingModel } from './aliyun'
 import { buildChunks, MemoryChunk } from './chunking'
 import { JsonVectorStore, VectorRecord } from './vectorStore'
 import { concurrentExecute } from './concurrent'
@@ -21,21 +21,29 @@ export interface RagProgress {
   stage: string
 }
 
+export interface RagIndexResult {
+  chunkCount: number
+  storedAt: string
+  embeddingModel: string
+  newCount?: number
+}
+
 export class RagService {
   static async buildIndex(
     person: DigitalPerson,
     aliyunConfig: AliyunConfig,
     onProgress?: (p: RagProgress) => void,
     signal?: AbortSignal
-  ): Promise<{ chunkCount: number; storedAt: string }> {
+  ): Promise<RagIndexResult> {
     if (signal?.aborted) throw new Error('已取消')
+    const embeddingModel = getAliyunEmbeddingModel(aliyunConfig)
 
     onProgress?.({ current: 0, total: 0, stage: '正在切分聊天记录...' })
     const chunks = buildChunks(person.chatHistory)
     if (chunks.length === 0) {
       const store = new JsonVectorStore()
       await store.save(person.id, [])
-      return { chunkCount: 0, storedAt: new Date().toISOString() }
+      return { chunkCount: 0, storedAt: new Date().toISOString(), embeddingModel }
     }
 
     const records: VectorRecord[] = []
@@ -70,7 +78,7 @@ export class RagService {
     onProgress?.({ current: total, total, stage: `保存索引中...` })
     const store = new JsonVectorStore()
     await store.save(person.id, records)
-    return { chunkCount: records.length, storedAt: new Date().toISOString() }
+    return { chunkCount: records.length, storedAt: new Date().toISOString(), embeddingModel }
   }
 
   static async buildIndexIncremental(
@@ -78,12 +86,16 @@ export class RagService {
     aliyunConfig: AliyunConfig,
     onProgress?: (p: RagProgress) => void,
     signal?: AbortSignal
-  ): Promise<{ chunkCount: number; storedAt: string; newCount: number }> {
+  ): Promise<RagIndexResult & { newCount: number }> {
     if (signal?.aborted) throw new Error('已取消')
+    const embeddingModel = getAliyunEmbeddingModel(aliyunConfig)
 
     const store = new JsonVectorStore()
     await store.load(person.id)
     const existingRecords = store.listRecords()
+    if (existingRecords.length > 0 && person.ragEmbeddingModel !== embeddingModel) {
+      throw new Error('向量模型已更换，必须完整重建索引，不能增量混合旧向量')
+    }
     const existingById = new Map(existingRecords.map(record => [record.id, record]))
 
     onProgress?.({ current: 0, total: 0, stage: '正在检测新消息...' })
@@ -118,7 +130,8 @@ export class RagService {
         storedAt: preserved.length === existingRecords.length
           ? person.ragIndexedAt || new Date().toISOString()
           : new Date().toISOString(),
-        newCount: 0
+        newCount: 0,
+        embeddingModel
       }
     }
 
@@ -164,16 +177,23 @@ export class RagService {
     )
 
     await store.save(person.id, deduped)
-    return { chunkCount: deduped.length, storedAt: new Date().toISOString(), newCount: newChunks.length }
+    return {
+      chunkCount: deduped.length,
+      storedAt: new Date().toISOString(),
+      newCount: newChunks.length,
+      embeddingModel
+    }
   }
 
   static async retrieve(
     personId: string,
     queryText: string,
     aliyunConfig: AliyunConfig,
-    topK: number = 8
+    topK: number = 8,
+    indexedEmbeddingModel?: string
   ): Promise<MemoryChunk[]> {
     if (!aliyunConfig?.apiKey?.trim()) return []
+    if (indexedEmbeddingModel !== getAliyunEmbeddingModel(aliyunConfig)) return []
     const store = new JsonVectorStore()
     await store.load(personId)
     if (store.size() === 0) return []
@@ -197,9 +217,13 @@ export class RagService {
     personId: string,
     queryText: string,
     aliyunConfig: AliyunConfig,
-    topK: number = 8
+    topK: number = 8,
+    indexedEmbeddingModel?: string
   ): Promise<Array<{ chunk: MemoryChunk; score: number }>> {
     if (!aliyunConfig?.apiKey?.trim() || !queryText.trim()) return []
+    if (indexedEmbeddingModel !== getAliyunEmbeddingModel(aliyunConfig)) {
+      throw new Error('向量模型已更换，请先完整重建记忆索引')
+    }
     const store = new JsonVectorStore()
     await store.load(personId)
     if (store.size() === 0) return []

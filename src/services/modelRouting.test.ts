@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AliyunConfig, ApiConfig, ChatMessage, DigitalPerson } from '../types'
 import { AiService } from './ai'
 import { FactsService } from './facts'
+import { DeepSeekService } from './deepseek'
+import { AliyunService } from './aliyun'
 
 const aliyunConfig: AliyunConfig = {
   apiKey: 'synthetic-aliyun-key',
   endpoint: 'https://dashscope.example.com/compatible-mode/v1',
   chatModel: 'qwen-plus-character',
-  embeddingModel: 'text-embedding-v4',
-  visionModel: 'qwen-vl-plus'
+  embeddingModel: 'qwen3.7-text-embedding'
 }
 
 const deepSeekConfig: ApiConfig = {
@@ -103,6 +104,38 @@ describe('model request routing', () => {
     const body = requestBody(fetchMock)
     expect(body.thinking).toEqual({ type: 'enabled' })
     expect(body.reasoning_effort).toBe('high')
+  })
+
+  it('sends multimodal image input to DeepSeek with thinking disabled', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(completion('一只橘猫趴在窗边'))
+    vi.stubGlobal('fetch', fetchMock)
+    const imageDataUrl = 'data:image/png;base64,c3ludGhldGlj'
+
+    await expect(DeepSeekService.describeImage(deepSeekConfig, imageDataUrl, '聊到了宠物'))
+      .resolves.toBe('一只橘猫趴在窗边')
+    const body = requestBody(fetchMock)
+    expect(body.model).toBe('deepseek-flash')
+    expect(body.thinking).toEqual({ type: 'disabled' })
+    expect(body.messages[0].content).toEqual([
+      { type: 'image_url', image_url: { url: imageDataUrl } },
+      { type: 'text', text: '请用一句中文描述这张图片的内容（不要加“这是一张图片”之类的废话，直接描述）。聊天上下文：“聊到了宠物”' }
+    ])
+  })
+
+  it('requests 1024-dimensional qwen3.7 embeddings from Aliyun', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: [{ index: 0, embedding: [0.1, 0.2] }] })
+    } as Response)
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(AliyunService.embed(aliyunConfig, ['合成中文记忆'])).resolves.toEqual([[0.1, 0.2]])
+    const body = requestBody(fetchMock)
+    expect(body.model).toBe('qwen3.7-text-embedding')
+    expect(body.dimensions).toBe(1024)
+    expect(body.encoding_format).toBe('float')
+    expect(body.text_type).toBeUndefined()
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer synthetic-aliyun-key')
   })
 
   it('does not send DeepSeek-only thinking fields to custom providers', async () => {

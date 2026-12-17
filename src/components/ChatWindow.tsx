@@ -7,6 +7,7 @@ import { UserPersonaService } from '../services/userPersona'
 import { ImageDescService } from '../services/imageDesc'
 import { MemoryChunk } from '../services/chunking'
 import { renderMarkdown } from '../services/markdown'
+import { getAliyunEmbeddingModel } from '../services/aliyun'
 
 function toLocalFileUrl(filePath: string): string {
   return `local-file:///${filePath.replace(/\\/g, '/')}`
@@ -45,6 +46,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
   const [factsProgress, setFactsProgress] = useState<{ current: number; total: number } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const currentEmbeddingModel = getAliyunEmbeddingModel(aliyunConfig)
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -61,9 +63,15 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
 
   const handleMemorySearch = async () => {
     if (!activePerson || !aliyunConfig?.apiKey || !memoryQuery.trim()) return
+    if (activePerson.ragEmbeddingModel !== currentEmbeddingModel) {
+      alert('向量模型已更换，请先完整重建记忆索引再搜索。')
+      return
+    }
     setMemorySearching(true)
     try {
-      const results = await RagService.searchPreview(activePerson.id, memoryQuery, aliyunConfig, 10)
+      const results = await RagService.searchPreview(
+        activePerson.id, memoryQuery, aliyunConfig, 10, activePerson.ragEmbeddingModel
+      )
       setMemorySearchResults(results)
     } catch (err) {
       console.error('搜索失败:', err)
@@ -227,11 +235,11 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
   }
 
   const handleRegenerate = async () => {
-    const needAliyun = activeTab === 'rag' || activeTab === 'image'
+    const needAliyun = activeTab === 'rag'
     if (needAliyun) {
       if (!aliyunConfig?.apiKey) { alert('需要阿里云 API Key。请在设置页填写阿里云百炼的 Key。'); return }
     } else {
-      if (!activeApiConfig?.apiKey) { alert('需要 DeepSeek API Key。请在设置页启用一个已填 Key 的聊天接口。'); return }
+      if (!activeApiConfig?.apiKey) { alert('需要 DeepSeek API Key。请在设置页启用一个已填 Key 的分析接口。'); return }
     }
     setRegenerating(true)
     setProgressLabel('准备中...')
@@ -304,7 +312,9 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
         })
         setDraft(userPersona)
       } else if (activeTab === 'rag') {
-        const useIncremental = activePerson.ragStatus === 'ready' && activePerson.ragChunkCount && activePerson.ragChunkCount > 0
+        const useIncremental = activePerson.ragStatus === 'ready' &&
+          Boolean(activePerson.ragChunkCount && activePerson.ragChunkCount > 0) &&
+          activePerson.ragEmbeddingModel === currentEmbeddingModel
         const result = useIncremental
           ? await RagService.buildIndexIncremental(
               activePerson,
@@ -328,6 +338,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
           ...activePerson,
           ragChunkCount: result.chunkCount,
           ragIndexedAt: result.storedAt,
+          ragEmbeddingModel: result.embeddingModel,
           ragStatus: 'ready',
           ragError: undefined
         })
@@ -335,7 +346,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
         const descs = await ImageDescService.buildDescriptions(
           activePerson.id,
           activePerson.chatHistory,
-          aliyunConfig!,
+          activeApiConfig!,
           (p) => {
             setFactsProgress({ current: p.current, total: p.total })
             setProgressLabel(p.stage)
@@ -836,16 +847,23 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                   </>
                 ) : (
                   <>
+                    {activePerson.ragEmbeddingModel !== currentEmbeddingModel && (
+                      <div style={{ background: '#fff7e6', border: '1px solid #ffd591', borderRadius: 6, padding: 10, marginBottom: 10, fontSize: 12, color: '#d46b08' }}>
+                        向量模型已切换为 {currentEmbeddingModel}。旧索引不能与新模型混用，请点击“完整重建”后再搜索。
+                      </div>
+                    )}
                     <div style={{ display: 'flex', gap: 6, marginBottom: 8, alignItems: 'center', fontSize: 12, color: '#666' }}>
                       <span>共 {memoryChunks.length} 条片段</span>
                       <span style={{ color: '#ddd' }}>|</span>
-                      <span>引擎 {aliyunConfig?.embeddingModel || 'text-embedding-v4'}</span>
+                      <span>引擎 {currentEmbeddingModel}</span>
                       <button
                         onClick={handleRegenerate}
                         disabled={!aliyunConfig?.apiKey}
                         style={{ marginLeft: 'auto', padding: '4px 10px', border: '1px solid #07c160', background: '#fff', color: '#07c160', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
                       >
-                        {activePerson.ragStatus === 'ready' && activePerson.ragChunkCount ? '增量更新' : '生成索引'}
+                        {activePerson.ragEmbeddingModel !== currentEmbeddingModel
+                          ? '完整重建'
+                          : activePerson.ragStatus === 'ready' && activePerson.ragChunkCount ? '增量更新' : '生成索引'}
                       </button>
                     </div>
 
@@ -860,7 +878,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                       />
                       <button
                         onClick={handleMemorySearch}
-                        disabled={!aliyunConfig?.apiKey || !memoryQuery.trim() || memorySearching}
+                        disabled={!aliyunConfig?.apiKey || !memoryQuery.trim() || memorySearching || activePerson.ragEmbeddingModel !== currentEmbeddingModel}
                         style={{ padding: '6px 14px', border: 'none', background: '#07c160', color: '#fff', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
                       >
                         {memorySearching ? '...' : '搜索'}
@@ -953,29 +971,29 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                         AI 知道每张图的内容（一只橘猫、一份外卖等），聊天时根据话题选合适的图发送。
                       </p>
                       <p style={{ color: '#999', fontSize: 12, marginTop: 8 }}>
-                        识别引擎：阿里云 {aliyunConfig?.visionModel || 'qwen-vl-plus'}
+                        识别引擎：DeepSeek {activeApiConfig?.model || 'deepseek-flash'}
                       </p>
                     </>
                   ) : (
                     <p style={{ color: '#999' }}>
                       （暂无图片识别结果，点击下方"生成"按钮开始）<br /><br />
-                      会调用阿里云视觉 API 给{activePerson.name}发过的每张图打描述，缓存起来。聊天时 AI 能按内容选图，比如对方问"你家猫长啥样"，AI 就发出对应那张图。
+                      会调用 DeepSeek 图片识别给{activePerson.name}发过的每张图打描述，缓存起来。聊天时 AI 能按内容选图，比如对方问"你家猫长啥样"，AI 就发出对应那张图。
                     </p>
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
                   <button
                     onClick={handleRegenerate}
-                    disabled={!aliyunConfig?.apiKey}
+                    disabled={!activeApiConfig?.apiKey}
                     style={{
                       padding: '8px 16px',
                       border: 'none',
-                      background: aliyunConfig?.apiKey ? '#07c160' : '#ccc',
+                      background: activeApiConfig?.apiKey ? '#07c160' : '#ccc',
                       color: '#fff',
                       borderRadius: 6,
-                      cursor: aliyunConfig?.apiKey ? 'pointer' : 'not-allowed'
+                      cursor: activeApiConfig?.apiKey ? 'pointer' : 'not-allowed'
                     }}
-                    title={aliyunConfig?.apiKey ? '' : '请先在设置中配置阿里云 API Key'}
+                    title={activeApiConfig?.apiKey ? '' : '请先在设置中启用 DeepSeek 分析接口'}
                   >
                     {activePerson.imageDescStatus === 'ready' ? '重新识别' : '生成识别'}
                   </button>

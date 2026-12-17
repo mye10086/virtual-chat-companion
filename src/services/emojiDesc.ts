@@ -1,5 +1,5 @@
-import { AliyunConfig } from '../types'
-import { AliyunService } from './aliyun'
+import { ApiConfig } from '../types'
+import { DeepSeekService } from './deepseek'
 import { concurrentExecute } from './concurrent'
 
 export interface EmojiDescription {
@@ -19,7 +19,7 @@ export class EmojiDescService {
   static async buildDescriptions(
     personId: string,
     emojiPaths: string[],
-    aliyunConfig: AliyunConfig,
+    apiConfig: ApiConfig,
     onProgress?: (p: EmojiDescProgress) => void,
     signal?: AbortSignal
   ): Promise<EmojiDescription[]> {
@@ -44,8 +44,8 @@ export class EmojiDescService {
       async (emojiPath, _i) => {
         const imageDataUrl = await readImageAsDataUrl(emojiPath)
         if (!imageDataUrl) throw new Error(`无法读取表情包：${emojiPath}`)
-        const description = await AliyunService.describeImage(
-          aliyunConfig,
+        const description = await DeepSeekService.describeImage(
+          apiConfig,
           imageDataUrl,
           undefined,
           signal

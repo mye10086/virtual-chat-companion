@@ -245,18 +245,9 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
                 type="text"
                 value={aliyunConfig.embeddingModel}
                 onChange={(e) => setAliyunConfig({ ...aliyunConfig, embeddingModel: e.target.value })}
-                placeholder="text-embedding-v4"
+                placeholder="qwen3.7-text-embedding"
               />
-            </div>
-            <div className="form-group">
-              <label>视觉模型</label>
-              <input
-                type="text"
-                value={aliyunConfig.visionModel}
-                onChange={(e) => setAliyunConfig({ ...aliyunConfig, visionModel: e.target.value })}
-                placeholder="qwen-vl-plus"
-              />
-              <span className="form-hint">用于识别聊天记录中的图片内容</span>
+              <span className="form-hint">默认 1024 维；更换模型后需完整重建旧记忆索引</span>
             </div>
           </div>
         </div>
@@ -294,6 +285,11 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
             <span>未启用任何 DeepSeek 分析接口，档案分析和图片识别将不可用</span>
+          </div>
+        )}
+        {!aliyunConfig.apiKey.trim() && (
+          <div className="warning-banner">
+            <span>未填写阿里云 API Key，实时聊天、主动聊天和记忆检索将不可用</span>
           </div>
         )}
         {activeConfigs.length > 1 && (

@@ -7,6 +7,7 @@ import { RagService } from '../services/rag'
 import { UserPersonaService } from '../services/userPersona'
 import { ImageDescService } from '../services/imageDesc'
 import { saveCheckpoint, loadCheckpoint, deleteCheckpoint } from '../services/concurrent'
+import { getAliyunEmbeddingModel } from '../services/aliyun'
 
 interface ImportPageProps {
   onImportComplete: (person: DigitalPerson) => void
@@ -17,25 +18,33 @@ interface ImportPageProps {
 type ImportStep = 'select' | 'exporting' | 'parsing' | 'select-person' | 'extracting' | 'done'
 type ImportMode = 'create' | 'update'
 
-interface AnalysisOption {
+export interface AnalysisOption {
   key: string
   label: string
   icon: string
   desc: string
   estimate: string
-  needsAliyun: boolean
+  provider: 'deepseek' | 'aliyun'
   needsUserName: boolean
   defaultOn: boolean
 }
 
-const ANALYSIS_OPTIONS: AnalysisOption[] = [
-  { key: 'facts', label: '事实档案', icon: '📋', desc: 'AI 知道这个人的具体事实（养猫、做产品经理等）', estimate: '4-7 分钟，¥0.5-1', needsAliyun: false, needsUserName: false, defaultOn: false },
-  { key: 'style', label: '说话风格', icon: '🎭', desc: 'AI 模仿这个人的语气、口头禅、连发习惯', estimate: '5-10 秒，几分钱', needsAliyun: false, needsUserName: false, defaultOn: false },
-  { key: 'user', label: '关于你', icon: '👤', desc: 'AI 知道对面那个"你"是谁（你的工作、爱好等）', estimate: '3-5 分钟，¥0.5-1', needsAliyun: false, needsUserName: true, defaultOn: false },
-  { key: 'rag', label: '记忆索引', icon: '🧠', desc: 'AI 能查到"以前说过的具体事"，不再瞎编', estimate: '1-3 分钟，¥0.05', needsAliyun: true, needsUserName: false, defaultOn: false },
-  { key: 'image', label: '图片识别', icon: '🖼️', desc: 'AI 知道每张照片图的内容，能按话题选图发', estimate: '每张 2-4 秒，¥3-5', needsAliyun: true, needsUserName: false, defaultOn: false },
-  { key: 'emoji', label: '表情包识别', icon: '😀', desc: 'AI 知道每个表情包的内容，按语境精准发送', estimate: '每张 2-4 秒，¥1-3', needsAliyun: true, needsUserName: false, defaultOn: false },
+export const ANALYSIS_OPTIONS: AnalysisOption[] = [
+  { key: 'facts', label: '事实档案', icon: '📋', desc: 'AI 知道这个人的具体事实（养猫、做产品经理等）', estimate: '4-7 分钟，按量计费', provider: 'deepseek', needsUserName: false, defaultOn: false },
+  { key: 'style', label: '说话风格', icon: '🎭', desc: 'AI 模仿这个人的语气、口头禅、连发习惯', estimate: '5-10 秒，按量计费', provider: 'deepseek', needsUserName: false, defaultOn: false },
+  { key: 'user', label: '关于你', icon: '👤', desc: 'AI 知道对面那个"你"是谁（你的工作、爱好等）', estimate: '3-5 分钟，按量计费', provider: 'deepseek', needsUserName: true, defaultOn: false },
+  { key: 'rag', label: '记忆索引', icon: '🧠', desc: 'AI 能查到"以前说过的具体事"，不再瞎编', estimate: '1-3 分钟，按量计费', provider: 'aliyun', needsUserName: false, defaultOn: false },
+  { key: 'image', label: '图片识别', icon: '🖼️', desc: 'AI 知道每张照片图的内容，能按话题选图发', estimate: '每张 2-4 秒，按量计费', provider: 'deepseek', needsUserName: false, defaultOn: false },
+  { key: 'emoji', label: '表情包识别', icon: '😀', desc: 'AI 知道每个表情包的内容，按语境精准发送', estimate: '每张 2-4 秒，按量计费', provider: 'deepseek', needsUserName: false, defaultOn: false },
 ]
+
+export function partitionAnalysisKeys(keys: Iterable<string>) {
+  const selected = Array.from(keys)
+  return {
+    deepseek: selected.filter(key => ANALYSIS_OPTIONS.find(option => option.key === key)?.provider === 'deepseek'),
+    aliyun: selected.filter(key => ANALYSIS_OPTIONS.find(option => option.key === key)?.provider === 'aliyun')
+  }
+}
 
 export default function ImportPage({ onImportComplete, existingPersons, onExtractingChange }: ImportPageProps) {
   const [importMode, setImportMode] = useState<ImportMode>('create')
@@ -218,13 +227,12 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
     const settings = await StorageService.loadSettings()
     const aliyunConfig = settings.aliyunConfig
 
-    const needsDeepSeek = Array.from(selectedAnalysis).filter(k => ANALYSIS_OPTIONS.find(o => o.key === k)?.needsAliyun !== true)
-    const needsAliyun = Array.from(selectedAnalysis).filter(k => ANALYSIS_OPTIONS.find(o => o.key === k)?.needsAliyun === true)
+    const { deepseek: needsDeepSeek, aliyun: needsAliyun } = partitionAnalysisKeys(selectedAnalysis)
 
     const dsKeys = settings.apiConfigs.filter(c => c.isActive && c.apiKey.trim())
     if (needsDeepSeek.length > 0 && dsKeys.length === 0) {
       const labels = needsDeepSeek.map(k => ANALYSIS_OPTIONS.find(o => o.key === k)?.label).join('、')
-      setError(`要生成「${labels}」需要 DeepSeek API Key。请在设置页启用一个已填 Key 的聊天接口，或取消勾选这些项。`)
+      setError(`要生成「${labels}」需要 DeepSeek API Key。请在设置页启用一个已填 Key 的分析接口，或取消勾选这些项。`)
       setStep('select-person'); return
     }
     if (needsAliyun.length > 0 && !aliyunConfig?.apiKey) {
@@ -241,7 +249,13 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
       if (saved.factsProfileStatus === 'ready' && saved.factsProfile) { person.factsProfile = saved.factsProfile; person.factsProfileUpdatedAt = saved.factsProfileUpdatedAt; person.factsProfileStatus = 'ready'; completedKeys.add('facts') }
       if (saved.stylePersonaStatus === 'ready' && saved.stylePersona) { person.stylePersona = saved.stylePersona; person.stylePersonaUpdatedAt = saved.stylePersonaUpdatedAt; person.stylePersonaStatus = 'ready'; completedKeys.add('style') }
       if (saved.userPersonaStatus === 'ready' && saved.userPersona) { person.userPersona = saved.userPersona; person.userPersonaUpdatedAt = saved.userPersonaUpdatedAt; person.userPersonaStatus = 'ready'; completedKeys.add('user') }
-      if (saved.ragStatus === 'ready') { person.ragChunkCount = saved.ragChunkCount; person.ragIndexedAt = saved.ragIndexedAt; person.ragStatus = 'ready'; completedKeys.add('rag') }
+      if (saved.ragStatus === 'ready' && saved.ragEmbeddingModel === getAliyunEmbeddingModel(aliyunConfig)) {
+        person.ragChunkCount = saved.ragChunkCount
+        person.ragIndexedAt = saved.ragIndexedAt
+        person.ragEmbeddingModel = saved.ragEmbeddingModel
+        person.ragStatus = 'ready'
+        completedKeys.add('rag')
+      }
       if (saved.imageDescStatus === 'ready') { person.imageDescCount = saved.imageDescCount; person.imageDescUpdatedAt = saved.imageDescUpdatedAt; person.imageDescStatus = 'ready'; completedKeys.add('image') }
       if (saved.emojiDescStatus === 'ready') { person.emojiDescCount = saved.emojiDescCount; person.emojiDescUpdatedAt = saved.emojiDescUpdatedAt; person.emojiDescStatus = 'ready'; completedKeys.add('emoji') }
     }
@@ -252,8 +266,9 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
     abortControllerRef.current = ac
 
     const steps = Array.from(selectedAnalysis)
-    const dsGroup = steps.filter(k => !ANALYSIS_OPTIONS.find(o => o.key === k)?.needsAliyun).filter(k => !completedKeys.has(k))
-    const aliyunGroup = steps.filter(k => ANALYSIS_OPTIONS.find(o => o.key === k)?.needsAliyun).filter(k => !completedKeys.has(k))
+    const { deepseek: dsGroup, aliyun: aliyunGroup } = partitionAnalysisKeys(
+      steps.filter(key => !completedKeys.has(key))
+    )
 
     const markFailed = (key: string, msg: string) => {
       if (key === 'facts') { person.factsProfileStatus = 'failed'; person.factsProfileError = msg }
@@ -311,6 +326,41 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
               } else {
                 person.userPersonaStatus = 'skipped'
               }
+            } else if (key === 'image') {
+              const hasImages = person.chatHistory.some(m => m.isImage && m.imagePath)
+              if (hasImages) {
+                person.imageDescStatus = 'extracting'
+                const descs = await ImageDescService.buildDescriptions(
+                  person.id, person.chatHistory, myConfig,
+                  (p) => setPhaseProgress(prev => ({ ...prev, image: { current: p.current, total: p.total, status: 'running' } })),
+                  ac.signal
+                )
+                person.imageDescCount = descs.length
+                person.imageDescUpdatedAt = new Date().toISOString()
+                person.imageDescStatus = 'ready'
+              } else {
+                person.imageDescCount = 0
+                person.imageDescStatus = 'skipped'
+                person.imageDescError = undefined
+              }
+            } else if (key === 'emoji') {
+              const emojiPaths = [...new Set(person.chatHistory.filter(m => m.isEmoji && m.emojiPath).map(m => m.emojiPath!))]
+              if (emojiPaths.length > 0) {
+                person.emojiDescStatus = 'extracting'
+                const { EmojiDescService } = await import('../services/emojiDesc')
+                const emojiDescs = await EmojiDescService.buildDescriptions(
+                  person.id, emojiPaths, myConfig,
+                  (p) => setPhaseProgress(prev => ({ ...prev, emoji: { current: p.current, total: p.total, status: 'running' } })),
+                  ac.signal
+                )
+                person.emojiDescCount = emojiDescs.length
+                person.emojiDescUpdatedAt = new Date().toISOString()
+                person.emojiDescStatus = 'ready'
+              } else {
+                person.emojiDescCount = 0
+                person.emojiDescStatus = 'skipped'
+                person.emojiDescError = undefined
+              }
             }
             setPhaseProgress(p => ({ ...p, [key]: { current: 1, total: 1, status: 'done' } }))
           } catch (err) {
@@ -335,7 +385,9 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
         setPhaseProgress(p => ({ ...p, [key]: { current: 0, total: 0, status: 'running' } }))
         try {
           if (key === 'rag' && aliyunConfig?.apiKey) {
-            const useIncremental = importMode === 'update' && person.ragStatus === 'ready'
+            const useIncremental = importMode === 'update' &&
+              person.ragStatus === 'ready' &&
+              person.ragEmbeddingModel === getAliyunEmbeddingModel(aliyunConfig)
             person.ragStatus = 'extracting'
             const result = useIncremental
               ? await RagService.buildIndexIncremental(
@@ -348,34 +400,10 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                   (p) => setPhaseProgress(prev => ({ ...prev, rag: { current: p.current, total: p.total, status: 'running' } })),
                   ac.signal
                 )
-            person.ragChunkCount = result.chunkCount; person.ragIndexedAt = result.storedAt; person.ragStatus = 'ready'
-          } else if (key === 'image' && aliyunConfig?.apiKey) {
-            const hasImages = person.chatHistory.some(m => m.isImage && m.imagePath)
-            if (hasImages) {
-              person.imageDescStatus = 'extracting'
-              const descs = await ImageDescService.buildDescriptions(
-                person.id, person.chatHistory, aliyunConfig,
-                (p) => setPhaseProgress(prev => ({ ...prev, image: { current: p.current, total: p.total, status: 'running' } })),
-                ac.signal
-              )
-              person.imageDescCount = descs.length; person.imageDescUpdatedAt = new Date().toISOString(); person.imageDescStatus = 'ready'
-            } else {
-              person.imageDescCount = 0; person.imageDescStatus = 'skipped'; person.imageDescError = undefined
-            }
-          } else if (key === 'emoji' && aliyunConfig?.apiKey) {
-            const emojiPaths = [...new Set(person.chatHistory.filter(m => m.isEmoji && m.emojiPath).map(m => m.emojiPath!))]
-            if (emojiPaths.length > 0) {
-              person.emojiDescStatus = 'extracting'
-              const { EmojiDescService } = await import('../services/emojiDesc')
-              const emojiDescs = await EmojiDescService.buildDescriptions(
-                person.id, emojiPaths, aliyunConfig,
-                (p) => setPhaseProgress(prev => ({ ...prev, emoji: { current: p.current, total: p.total, status: 'running' } })),
-                ac.signal
-              )
-              person.emojiDescCount = emojiDescs.length; person.emojiDescUpdatedAt = new Date().toISOString(); person.emojiDescStatus = 'ready'
-            } else {
-              person.emojiDescCount = 0; person.emojiDescStatus = 'skipped'; person.emojiDescError = undefined
-            }
+            person.ragChunkCount = result.chunkCount
+            person.ragIndexedAt = result.storedAt
+            person.ragEmbeddingModel = result.embeddingModel
+            person.ragStatus = 'ready'
           }
           setPhaseProgress(p => ({ ...p, [key]: { current: 1, total: 1, status: 'done' } }))
         } catch (err) {
@@ -616,7 +644,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                 : '🔬 极致：每批 50 条，最细致。3 个 Key 并行下约 5-10 min。'}
             </p>
             {dsKeyCount > 0 && (() => {
-              const dsChecked = ['facts', 'style', 'user'].filter(k => selectedAnalysis.has(k)).length
+              const dsChecked = ANALYSIS_OPTIONS.filter(o => o.provider === 'deepseek' && selectedAnalysis.has(o.key)).length
               const remaining = dsKeyCount - dsChecked
               return (
                 <div style={{
@@ -633,7 +661,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
             })()}
             {dsKeyCount === 0 && (
               <div style={{ background: '#fef0f0', border: '1px solid #fbc4c4', borderRadius: 6, padding: '6px 12px', marginBottom: 10, fontSize: 12, color: '#c45656' }}>
-                ⚠ 未配置 DeepSeek API Key。请先到设置页启用至少 1 个聊天接口并填写 Key。
+                ⚠ 未配置 DeepSeek API Key。请先到设置页启用至少 1 个分析接口并填写 Key。
               </div>
             )}
             {ANALYSIS_OPTIONS.map(opt => {
@@ -649,7 +677,8 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: 13 }}>
                       {opt.icon} {opt.label}
-                      {opt.needsAliyun && <span style={{ fontSize: 11, color: '#d46b08', marginLeft: 6 }}>需阿里云</span>}
+                      {opt.provider === 'aliyun' && <span style={{ fontSize: 11, color: '#d46b08', marginLeft: 6 }}>需阿里云</span>}
+                      {opt.provider === 'deepseek' && <span style={{ fontSize: 11, color: '#1890ff', marginLeft: 6 }}>DeepSeek</span>}
                       {opt.needsUserName && !userName && <span style={{ fontSize: 11, color: '#999', marginLeft: 6 }}>需指定"你"</span>}
                     </div>
                     <div style={{ fontSize: 12, color: '#999', marginTop: 2 }}>{opt.desc}</div>
@@ -693,9 +722,9 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                 <span style={{ width: 24, fontSize: 14 }}>{info.icon}</span>
                 <span style={{ width: 100, fontSize: 13, color: p.status === 'running' ? '#333' : '#999', fontWeight: p.status === 'running' ? 600 : 400 }}>
                   {info.label}
-                  {!info.needsAliyun && dsKeyCount > 0 && (
+                  {info.provider === 'deepseek' && dsKeyCount > 0 && (
                     <span style={{ fontSize: 10, color: '#999', marginLeft: 4 }}>
-                      {dsKeyCount >= 3 ? ['🔑1','🔑2','🔑3'][['facts','style','user'].indexOf(key)] || '' : ''}
+                      {`🔑${ANALYSIS_OPTIONS.filter(o => o.provider === 'deepseek').findIndex(o => o.key === key) % dsKeyCount + 1}`}
                     </span>
                   )}
                 </span>

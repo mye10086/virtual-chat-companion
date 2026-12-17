@@ -1,5 +1,5 @@
-import { ChatMessage, AliyunConfig } from '../types'
-import { AliyunService } from './aliyun'
+import { ChatMessage, ApiConfig } from '../types'
+import { DeepSeekService } from './deepseek'
 import { concurrentExecute } from './concurrent'
 
 export interface ImageDescription {
@@ -20,7 +20,7 @@ export class ImageDescService {
   static async buildDescriptions(
     personId: string,
     history: ChatMessage[],
-    aliyunConfig: AliyunConfig,
+    apiConfig: ApiConfig,
     onProgress?: (p: ImageDescProgress) => void,
     signal?: AbortSignal
   ): Promise<ImageDescription[]> {
@@ -47,8 +47,8 @@ export class ImageDescService {
       async (msg, _i) => {
         const imageDataUrl = await this.readImageAsDataUrl(msg.imagePath!)
         if (!imageDataUrl) throw new Error(`无法读取图片：${msg.imagePath}`)
-        const description = await AliyunService.describeImage(
-          aliyunConfig,
+        const description = await DeepSeekService.describeImage(
+          apiConfig,
           imageDataUrl,
           msg.imageContext || undefined,
           signal
