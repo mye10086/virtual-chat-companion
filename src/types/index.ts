@@ -35,6 +35,7 @@ export interface StructuredFact {
   id: string
   category: string
   entity?: string
+  aspect?: string
   fact: string
   context?: string
   timeStart?: string

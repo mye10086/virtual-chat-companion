@@ -82,16 +82,47 @@ describe('structured facts profile', () => {
     expect(Object.keys(result.data?.sources || {})).toEqual(['m1', 'm2'])
   })
 
-  it('extracts a structured profile through the public service', async () => {
-    const history = [message('m1', '小林', '我家多多是布偶猫', '2026-01-01T08:00:00.000Z')]
+  it('cleans repeated nickname prefixes from facts', () => {
+    const sources = sourceMapForMessages([
+      message('m1', 'GKL生子有风险', '我家多多是布偶猫', '2026-01-01T08:00:00.000Z')
+    ])
+    const parsed = parseFactsResponse(JSON.stringify({ facts: [
+      rawFact({ fact: 'GKL生子有风险+多多是一只布偶猫' })
+    ] }), sources, 'GKL生子有风险')
+    expect(parsed[0].fact).toBe('多多是一只布偶猫')
+  })
+
+  it('keeps one current core fact per aspect and moves repeated details to timeline', () => {
+    const messages = [
+      message('m1', '小林', '我对象给我买了礼物', '2026-01-01T08:00:00.000Z'),
+      message('m2', '小林', '我对象约我出去', '2026-02-01T08:00:00.000Z')
+    ]
+    const result = createFactsResult([
+      structuredFact({ category: '感情', entity: '对象', aspect: '关系状态', fact: '有对象' }),
+      structuredFact({ category: '感情', entity: '对象', aspect: '关系状态', fact: '有对象且对象会约其外出', timeStart: '2026-02-01', sourceMessageIds: ['m2'] })
+    ], sourceMapForMessages(messages))
+
+    expect(result.data?.facts.filter(fact => fact.tier === 'core')).toHaveLength(1)
+    expect(result.data?.facts.find(fact => fact.tier === 'core')?.fact).toBe('有对象')
+    expect(result.data?.facts.filter(fact => fact.tier === 'timeline')).toHaveLength(1)
+    expect(result.data?.sources.m2.content).toBe('我对象约我出去')
+  })
+
+  it('sends both identities and original evidence to the final review', async () => {
+    const history = [message('m1', 'GKL生子有风险', '我家多多是布偶猫', '2026-01-01T08:00:00.000Z')]
     const fetchMock = vi.fn().mockResolvedValue(completion([rawFact()]))
     vi.stubGlobal('fetch', fetchMock)
 
-    const result = await FactsService.extract('小林', history, config)
+    const result = await FactsService.extract(
+      'GKL生子有风险', history, config, undefined, undefined, 'fast', '维生素COLA'
+    )
     expect(result.profile).toContain('【核心档案】')
     expect(result.profile).toContain('多多是一只布偶猫')
-    expect(result.data?.sources.m1.senderName).toBe('小林')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.data?.sources.m1.senderName).toBe('GKL生子有风险')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const reviewRequest = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(reviewRequest.messages[0].content).toContain('维生素COLA')
+    expect(reviewRequest.messages[1].content).toContain('我家多多是布偶猫')
   })
 
   it('merges incremental facts without dropping previous evidence', async () => {
@@ -130,7 +161,7 @@ describe('structured facts profile', () => {
     const result = await FactsService.extractIncremental(
       '小林', history, '2026-01-02T00:00:00.000Z', '旧版纯文本档案', undefined, config
     )
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(result.profile).toContain('【核心档案】')
     expect(result.data?.version).toBe(1)
     expect(result.data?.sources.m1.content).toBe('我家多多是布偶猫')

@@ -27,13 +27,20 @@ function earliestDate(sources: FactSource[]): string | undefined {
   return dates[0]
 }
 
-function normalizeFact(raw: unknown, index: number, sources: Map<string, FactSource>): StructuredFact | null {
+function stripPersonPrefix(value: string, personName?: string): string {
+  const name = personName?.trim()
+  if (!name) return value
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return value.replace(new RegExp(`^${escaped}(?:\\s*\\+)?\\s*[:：，,]?\\s*`, 'iu'), '').trim()
+}
+
+function normalizeFact(raw: unknown, index: number, sources: Map<string, FactSource>, personName?: string): StructuredFact | null {
   if (!raw || typeof raw !== 'object') return null
   const item = raw as Record<string, unknown>
   const subject = text(item.subject, 30).toLowerCase()
   if (subject && !TARGET_SUBJECTS.has(subject)) return null
 
-  const fact = text(item.fact)
+  const fact = stripPersonPrefix(text(item.fact), personName)
   if (!fact) return null
   const evidenceIds = sourceIds(item.sourceMessageIds).filter(id => sources.has(id))
   if (evidenceIds.length === 0) return null
@@ -62,6 +69,7 @@ function normalizeFact(raw: unknown, index: number, sources: Map<string, FactSou
     id: `fact-${index + 1}`,
     category: text(item.category, 30) || '其他',
     entity: text(item.entity, 80) || undefined,
+    aspect: text(item.aspect, 60) || undefined,
     fact,
     context: text(item.context, 400) || undefined,
     timeStart,
@@ -108,12 +116,12 @@ export function mergeSourceMaps(...maps: Array<Map<string, FactSource>>): Map<st
   return merged
 }
 
-export function parseFactsResponse(raw: string, sources: Map<string, FactSource>): StructuredFact[] {
+export function parseFactsResponse(raw: string, sources: Map<string, FactSource>, personName?: string): StructuredFact[] {
   try {
     const parsed = parseJson(raw) as { facts?: unknown } | unknown[] | null
     const list = Array.isArray(parsed) ? parsed : parsed?.facts
     if (!Array.isArray(list)) return []
-    return list.map((item, index) => normalizeFact(item, index, sources))
+    return list.map((item, index) => normalizeFact(item, index, sources, personName))
       .filter((fact): fact is StructuredFact => !!fact)
   } catch {
     return []
@@ -199,8 +207,45 @@ export function renderFactsProfile(facts: StructuredFact[]): string {
   return sections.join('\n\n')
 }
 
+function compressCoreFacts(facts: StructuredFact[]): StructuredFact[] {
+  const result = facts.filter(fact => fact.tier !== 'core' || !fact.aspect)
+  const groups = new Map<string, StructuredFact[]>()
+  for (const fact of facts.filter(item => item.tier === 'core' && item.aspect)) {
+    const key = `${fact.category}|${fact.entity || ''}|${fact.aspect}`
+    const group = groups.get(key) || []
+    group.push(fact)
+    groups.set(key, group)
+  }
+
+  const confidenceRank: Record<FactConfidence, number> = { high: 3, medium: 2, low: 1 }
+  for (const group of groups.values()) {
+    if (group.length === 1) {
+      result.push(group[0])
+      continue
+    }
+    const ranked = [...group].sort((a, b) =>
+      confidenceRank[b.confidence] - confidenceRank[a.confidence] ||
+      a.fact.length - b.fact.length ||
+      (b.timeStart || '').localeCompare(a.timeStart || '')
+    )
+    const chosen = ranked[0]
+    const selected = { ...chosen, sourceMessageIds: [...chosen.sourceMessageIds] }
+    for (const fact of group) {
+      selected.sourceMessageIds = Array.from(new Set([...selected.sourceMessageIds, ...fact.sourceMessageIds]))
+      if (!selected.context && fact.context) selected.context = fact.context
+      if (fact !== chosen) result.push({ ...fact, tier: 'timeline' })
+    }
+    const dates = group.flatMap(fact => [fact.timeStart, fact.timeEnd])
+      .filter((date): date is string => !!date).sort()
+    selected.timeStart = dates[0]
+    selected.timeEnd = dates.length > 1 && dates[dates.length - 1] !== dates[0] ? dates[dates.length - 1] : undefined
+    result.push(selected)
+  }
+  return result
+}
+
 export function createFactsResult(facts: StructuredFact[], availableSources: Map<string, FactSource>): FactsExtractionResult {
-  const normalized = deduplicateFacts(facts)
+  const normalized = deduplicateFacts(compressCoreFacts(deduplicateFacts(facts)))
   const usedIds = new Set(normalized.flatMap(fact => fact.sourceMessageIds))
   const sources: Record<string, FactSource> = {}
   for (const id of usedIds) {

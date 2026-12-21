@@ -295,7 +295,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
               const result = await FactsService.extract(
                 person.name, person.chatHistory, myConfig,
                 (p) => setPhaseProgress(prev => ({ ...prev, facts: { current: p.currentBatch, total: p.totalBatches, status: 'running' } })),
-                ac.signal, qualityMode
+                ac.signal, qualityMode, person.userName
               )
               if (result.profile) {
                 person.factsProfile = result.profile; person.factsData = result.data; person.factsProfileUpdatedAt = new Date().toISOString(); person.factsProfileStatus = 'ready'

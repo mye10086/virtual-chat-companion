@@ -258,7 +258,8 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
             setProgressLabel(`已处理 ${p.currentBatch}/${p.totalBatches} 批`)
           },
           ac.signal,
-          qualityMode
+          qualityMode,
+          activePerson.userName
         )
         if (!result.profile) { alert('没有提取到关于该角色的明确事实。请确认导入时选择的“对方”正确，或改用快速模式重试。'); return }
         onUpdatePerson({
@@ -464,7 +465,8 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
             setProgressLabel('没有新消息需要处理')
           }
         },
-        ac.signal
+        ac.signal,
+        activePerson.userName
       )
       onUpdatePerson({
         ...activePerson,
