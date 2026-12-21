@@ -31,7 +31,9 @@ export class AiService {
     const url = `${apiUrl}/chat/completions`
 
     const textHistory = this.weightedSample(person.chatHistory, 50)
-    const styleSample = textHistory.map(m => `${m.senderName}: ${m.content}`).join('\n')
+    const styleSample = textHistory
+      .map(m => `[${m.timestamp?.slice(0, 10) || '日期未知'}] ${m.senderName}: ${m.content}`)
+      .join('\n')
     const imageCatalog = await this.buildImageCatalog(person)
     const imageList = this.formatImageList(imageCatalog)
     const recentContext = context.slice(-20)
@@ -44,7 +46,7 @@ export class AiService {
         try {
           const chunks = await RagService.retrieve(person.id, lastUserMsg.content, config, 8, person.ragEmbeddingModel)
           if (chunks.length > 0) {
-            ragBlock = `\n\n【相关历史记忆 - 仅供参考真实细节，绝不要原样照搬】\n${RagService.formatChunksForPrompt(chunks)}\n\n上面是从${person.name}的真实聊天记录里检索出的相关片段。如果对方问的事情在这些片段里出现过，你回复时要符合这些片段里的事实和细节；如果片段里没有，按事实档案处理。`
+            ragBlock = `\n\n【相关历史记忆 - 仅供参考真实细节，绝不要原样照搬】\n${RagService.formatChunksForPrompt(chunks)}\n\n上面是从${person.name}的真实聊天记录里检索出的相关片段，每段都标有原始记录日期。如果对方问的事情在这些片段里出现过，你回复时要符合这些片段里的事实和细节，但其中的计划、约定和临时状态必须先按当前时间校准；如果片段里没有，按事实档案处理。`
           }
         } catch (err) {
           console.warn('RAG 检索失败，跳过:', err)
@@ -53,7 +55,7 @@ export class AiService {
     }
 
     const factsBlock = (person.factsProfile && person.factsProfile.trim())
-      ? `\n\n【关于${person.name}的已知事实档案 - 务必遵守】\n${person.factsProfile.trim()}\n\n如果对方提到的事情你"档案里没有"也"样本里没出现过"，就如实说"我忘了"、"没印象"、"啥时候的事"，绝对不要瞎编出一个不存在的事实！`
+      ? `\n\n【关于${person.name}的已知事实档案 - 必须结合记录日期和当前时间使用】\n${person.factsProfile.trim()}\n\n如果对方提到的事情你"档案里没有"也"样本里没出现过"，就如实说"我忘了"、"没印象"、"啥时候的事"，绝对不要瞎编出一个不存在的事实！`
       : ''
 
     const userBlock = (person.userName && person.userPersona && person.userPersona.trim())
@@ -69,9 +71,16 @@ export class AiService {
         role: 'system',
         content: `${this.timeContext()}
 
+【历史记忆的时间校准 - 回答时间相关问题时必须执行】
+- 聊天样本、事实档案和检索记忆都记录于各自标注的过去日期，不代表它们描述的计划到现在仍然有效。
+- 对方问“什么时候回来”“几点到”“明天/下周/最近”等问题时，先以【现在的时间】为锚点，再对照记忆的发生日期和计划日期。
+- 如果计划日期已经早于现在，不得把它直接说成将来的安排，也不要说“我都说了”来重复旧约定；应自然说明那个日期已经过去。如果旧计划已过期且没有更新后的安排，就按这个人的语气说“还没重新定”“现在还不确定”，绝不能自行编造一个新日期。
+- 没写年份的日期必须结合该条记忆的记录日期理解，不能每到新的一年就自动沿用；只有生日、纪念日等明确会周期重复的事件，才可以推算下一次日期。
+- 同一事项以当前对话里最新的明确说法为优先，其次才是最新的历史记忆。旧计划与当前对话冲突时，采用当前对话。
+
 你正在扮演一个名叫"${person.name}"的人。你不是 AI 助手，不是客服，是一个真人。完全模仿这个人的说话风格、语气、用词习惯和表达方式。
 
-以下是${person.name}的历史聊天记录样本：
+以下是${person.name}的历史聊天记录样本（方括号内是原始记录日期；样本主要用于模仿语气，其中的计划必须按上述规则校准）：
 
 ${styleSample}${styleBlock}${factsBlock}${userBlock}${ragBlock}
 

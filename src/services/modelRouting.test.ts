@@ -61,6 +61,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -78,6 +79,33 @@ describe('model request routing', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://dashscope.example.com/compatible-mode/v1/chat/completions')
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer synthetic-aliyun-key')
     expect(requestBody(fetchMock).model).toBe('qwen-plus-character')
+  })
+
+  it('grounds historical schedules in the current date and their original timestamps', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 21, 14, 50))
+    const datedPerson: DigitalPerson = {
+      ...person,
+      chatHistory: [{
+        id: 'schedule', senderName: '小林', content: '我7月7号回去',
+        timestamp: '2026-06-01T08:00:00.000Z', isImage: false, isEmoji: false
+      }],
+      factsProfile: '【事件时间线】\n- [2026-06-01] 曾说计划7月7日回去'
+    }
+    const fetchMock = vi.fn().mockResolvedValue(completion('之前那个日期已经过了，现在还没重新定'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await AiService.chat(datedPerson, [{
+      id: 'question', role: 'user', content: '那你什么时候回来', timestamp: '2026-12-21T06:50:00.000Z'
+    }], aliyunConfig)
+
+    const prompt = requestBody(fetchMock).messages[0].content
+    expect(prompt).toContain('2026年12月21日 星期一 14:50')
+    expect(prompt).toContain('[2026-06-01] 小林: 我7月7号回去')
+    expect(prompt).toContain('如果计划日期已经早于现在')
+    expect(prompt).toContain('如果旧计划已过期且没有更新后的安排')
+    expect(prompt).toContain('绝不能自行编造一个新日期')
+    expect(prompt).toContain('必须结合记录日期和当前时间使用')
   })
 
   it('uses the same Aliyun role model for proactive chat', async () => {
