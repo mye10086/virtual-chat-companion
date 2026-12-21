@@ -37,6 +37,16 @@ function completion(content: string) {
   } as Response
 }
 
+function factCompletion(sourceMessageIds: string[]) {
+  return completion(JSON.stringify({
+    facts: [{
+      subject: 'target', category: '爱好', entity: '露营', fact: '喜欢露营',
+      context: '聊到周末活动', timeStart: '2026-01-01', timeEnd: null,
+      tier: 'core', status: 'current', confidence: 'high', sourceMessageIds
+    }]
+  }))
+}
+
 function requestBody(fetchMock: ReturnType<typeof vi.fn>, call = 0) {
   return JSON.parse(fetchMock.mock.calls[call][1].body)
 }
@@ -80,7 +90,7 @@ describe('model request routing', () => {
   })
 
   it('disables thinking for fast facts extraction', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(completion('[- 2026.01] 喜欢露营'))
+    const fetchMock = vi.fn().mockResolvedValue(factCompletion(['m1']))
     vi.stubGlobal('fetch', fetchMock)
     const history: ChatMessage[] = [{
       id: 'm1', senderName: '小林', content: '我上周末去露营了', timestamp: '2026-01-01T08:00:00.000Z', isImage: false, isEmoji: false
@@ -94,7 +104,10 @@ describe('model request routing', () => {
   })
 
   it('disables thinking for deep batch extraction but keeps it for consolidation', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(completion('[- 2026.01] 喜欢露营'))
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(factCompletion(['m0']))
+      .mockResolvedValueOnce(factCompletion(['m100']))
+      .mockResolvedValueOnce(factCompletion(['m0', 'm100']))
     vi.stubGlobal('fetch', fetchMock)
     const history: ChatMessage[] = Array.from({ length: 101 }, (_, i) => ({
       id: `m${i}`, senderName: '小林', content: `我上周末去露营了 ${i}`, timestamp: '2026-01-01T08:00:00.000Z', isImage: false, isEmoji: false
@@ -163,7 +176,7 @@ describe('model request routing', () => {
 
   it('does not send DeepSeek-only thinking fields to custom providers', async () => {
     const customConfig = { ...deepSeekConfig, apiUrl: 'https://llm.example.com/v1' }
-    const fetchMock = vi.fn().mockResolvedValue(completion('[- 2026.01] 喜欢露营'))
+    const fetchMock = vi.fn().mockResolvedValue(factCompletion(['m1']))
     vi.stubGlobal('fetch', fetchMock)
     const history: ChatMessage[] = [{
       id: 'm1', senderName: '小林', content: '我上周末去露营了', timestamp: '2026-01-01T08:00:00.000Z', isImage: false, isEmoji: false

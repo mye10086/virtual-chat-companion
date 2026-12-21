@@ -20,6 +20,43 @@ export interface ChatMessage {
 
 export type FactsProfileStatus = 'pending' | 'extracting' | 'ready' | 'failed' | 'skipped'
 
+export type FactTier = 'core' | 'timeline' | 'low_confidence'
+export type FactStatus = 'current' | 'historical' | 'uncertain'
+export type FactConfidence = 'high' | 'medium' | 'low'
+
+export interface FactSource {
+  messageId: string
+  timestamp: string
+  senderName: string
+  content: string
+}
+
+export interface StructuredFact {
+  id: string
+  category: string
+  entity?: string
+  fact: string
+  context?: string
+  timeStart?: string
+  timeEnd?: string
+  tier: FactTier
+  status: FactStatus
+  confidence: FactConfidence
+  sourceMessageIds: string[]
+}
+
+export interface FactsProfileData {
+  version: 1
+  generatedAt: string
+  facts: StructuredFact[]
+  sources: Record<string, FactSource>
+}
+
+export interface FactsExtractionResult {
+  profile: string
+  data?: FactsProfileData
+}
+
 export interface DigitalPerson {
   id: string
   name: string
@@ -29,6 +66,7 @@ export interface DigitalPerson {
   createdAt: string
   sourceFile: string
   factsProfile?: string
+  factsData?: FactsProfileData
   factsProfileUpdatedAt?: string
   factsProfileStatus?: FactsProfileStatus
   factsProfileError?: string

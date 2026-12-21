@@ -213,6 +213,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
       onUpdatePerson({
         ...activePerson,
         factsProfile: draft,
+        factsData: undefined,
         factsProfileUpdatedAt: new Date().toISOString(),
         factsProfileStatus: 'ready'
       })
@@ -248,7 +249,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
     abortControllerRef.current = ac
     try {
       if (activeTab === 'facts') {
-        const facts = await FactsService.extract(
+        const result = await FactsService.extract(
           activePerson.name,
           activePerson.chatHistory,
           activeApiConfig!,
@@ -259,15 +260,16 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
           ac.signal,
           qualityMode
         )
-        if (!facts) { alert('没有提取到关于该角色的明确事实。请确认导入时选择的“对方”正确，或改用快速模式重试。'); return }
+        if (!result.profile) { alert('没有提取到关于该角色的明确事实。请确认导入时选择的“对方”正确，或改用快速模式重试。'); return }
         onUpdatePerson({
           ...activePerson,
-          factsProfile: facts,
+          factsProfile: result.profile,
+          factsData: result.data,
           factsProfileUpdatedAt: new Date().toISOString(),
           factsProfileStatus: 'ready',
           factsProfileError: undefined
         })
-        setDraft(facts)
+        setDraft(result.profile)
       } else if (activeTab === 'style') {
         const style = await StyleService.extract(
           activePerson.name,
@@ -452,6 +454,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
         activePerson.chatHistory,
         activePerson.factsProfileUpdatedAt,
         activePerson.factsProfile,
+        activePerson.factsData,
         activeApiConfig,
         (p) => {
           if (p.totalBatches > 0) {
@@ -465,12 +468,13 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
       )
       onUpdatePerson({
         ...activePerson,
-        factsProfile: result,
+        factsProfile: result.profile,
+        factsData: result.data,
         factsProfileUpdatedAt: new Date().toISOString(),
         factsProfileStatus: 'ready',
         factsProfileError: undefined
       })
-      setDraft(result)
+      setDraft(result.profile)
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : '未知错误'
       if (!ac.signal.aborted) {

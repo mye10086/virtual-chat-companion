@@ -248,7 +248,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
     const saved = await loadCheckpoint<DigitalPerson>(ckKey)
     const completedKeys = new Set<string>()
     if (saved) {
-      if (saved.factsProfileStatus === 'ready' && saved.factsProfile) { person.factsProfile = saved.factsProfile; person.factsProfileUpdatedAt = saved.factsProfileUpdatedAt; person.factsProfileStatus = 'ready'; completedKeys.add('facts') }
+      if (saved.factsProfileStatus === 'ready' && saved.factsProfile) { person.factsProfile = saved.factsProfile; person.factsData = saved.factsData; person.factsProfileUpdatedAt = saved.factsProfileUpdatedAt; person.factsProfileStatus = 'ready'; completedKeys.add('facts') }
       if (saved.stylePersonaStatus === 'ready' && saved.stylePersona) { person.stylePersona = saved.stylePersona; person.stylePersonaUpdatedAt = saved.stylePersonaUpdatedAt; person.stylePersonaStatus = 'ready'; completedKeys.add('style') }
       if (saved.userPersonaStatus === 'ready' && saved.userPersona) { person.userPersona = saved.userPersona; person.userPersonaUpdatedAt = saved.userPersonaUpdatedAt; person.userPersonaStatus = 'ready'; completedKeys.add('user') }
       if (saved.ragStatus === 'ready' && saved.ragEmbeddingModel === getAliyunEmbeddingModel(aliyunConfig)) {
@@ -292,13 +292,13 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
         try {
             if (key === 'facts') {
               person.factsProfileStatus = 'extracting'
-              const facts = await FactsService.extract(
+              const result = await FactsService.extract(
                 person.name, person.chatHistory, myConfig,
                 (p) => setPhaseProgress(prev => ({ ...prev, facts: { current: p.currentBatch, total: p.totalBatches, status: 'running' } })),
                 ac.signal, qualityMode
               )
-              if (facts) {
-                person.factsProfile = facts; person.factsProfileUpdatedAt = new Date().toISOString(); person.factsProfileStatus = 'ready'
+              if (result.profile) {
+                person.factsProfile = result.profile; person.factsData = result.data; person.factsProfileUpdatedAt = new Date().toISOString(); person.factsProfileStatus = 'ready'
               } else {
                 person.factsProfileStatus = 'skipped'
               }
