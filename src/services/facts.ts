@@ -14,6 +14,7 @@ export interface ExtractProgress {
   currentBatch: number
   totalBatches: number
   partialFacts: string
+  stage?: 'batches' | 'review'
 }
 
 const LLM_CONCURRENCY = 5
@@ -190,6 +191,9 @@ export class FactsService {
     if (facts.length === 0) return createFactsResult([], availableSources)
 
     const hasReliableFacts = facts.some(fact => fact.tier !== 'low_confidence')
+    if (hasReliableFacts) {
+      onProgress?.({ currentBatch: batches.length, totalBatches: batches.length, partialFacts: renderFactsProfile(facts), stage: 'review' })
+    }
     const consolidated = hasReliableFacts
       ? await this.consolidateFacts(personName, userName, facts, availableSources, config, signal, thinkingMode)
       : deduplicateFacts(facts)
@@ -231,6 +235,9 @@ export class FactsService {
 
     const combined = [...existingData.facts, ...newFacts]
     const hasReliableNewFacts = newFacts.some(fact => fact.tier !== 'low_confidence')
+    if (hasReliableNewFacts) {
+      onProgress?.({ currentBatch: batches.length, totalBatches: batches.length, partialFacts: renderFactsProfile(newFacts), stage: 'review' })
+    }
     const consolidated = hasReliableNewFacts
       ? await this.consolidateFacts(personName, userName, combined, availableSources, config, signal, 'enabled')
       : deduplicateFacts(combined)
@@ -260,7 +267,7 @@ export class FactsService {
         return facts
       },
       (completed, total) => {
-        onProgress?.({ currentBatch: completed, totalBatches: total, partialFacts: renderFactsProfile(collected) })
+        onProgress?.({ currentBatch: completed, totalBatches: total, partialFacts: renderFactsProfile(collected), stage: 'batches' })
       },
       signal
     )

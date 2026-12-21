@@ -294,7 +294,14 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
               person.factsProfileStatus = 'extracting'
               const result = await FactsService.extract(
                 person.name, person.chatHistory, myConfig,
-                (p) => setPhaseProgress(prev => ({ ...prev, facts: { current: p.currentBatch, total: p.totalBatches, status: 'running' } })),
+                (p) => setPhaseProgress(prev => ({
+                  ...prev,
+                  facts: {
+                    current: p.currentBatch,
+                    total: p.totalBatches,
+                    status: p.stage === 'review' ? 'review' : 'running'
+                  }
+                })),
                 ac.signal, qualityMode, person.userName
               )
               if (result.profile) {
@@ -646,9 +653,9 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
             </div>
             <p style={{ fontSize: 11, color: '#999', marginTop: 0, marginBottom: 8 }}>
               {qualityMode === 'fast'
-                ? '⚡ 快速：每批 200 条，速度快但可能漏细节。适合快速体验。（1-3 min）'
+                ? '⚡ 快速：每批 100 条，速度快但可能漏细节。适合快速体验。（1-3 min）'
                 : qualityMode === 'deep'
-                ? '🔍 深度：每批 100 条，信息较完整。推荐日常使用。（3-6 min）'
+                ? '🔍 深度：每批 75 条，信息较完整。推荐日常使用。（3-6 min）'
                 : '🔬 极致：每批 50 条，最细致。3 个 Key 并行下约 5-10 min。'}
             </p>
             {dsKeyCount > 0 && (() => {
@@ -724,11 +731,12 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
             const info = ANALYSIS_OPTIONS.find(o => o.key === key)!
             const p = phaseProgress[key] || { current: 0, total: 0, status: 'pending' }
             const pct = p.total > 0 ? Math.round((p.current / p.total) * 100) : 0
-            const statusColor = p.status === 'done' ? '#07c160' : p.status === 'running' ? '#1890ff' : p.status === 'failed' ? '#ff4d4f' : '#ddd'
+            const isActive = p.status === 'running' || p.status === 'review'
+            const statusColor = p.status === 'done' ? '#07c160' : isActive ? '#1890ff' : p.status === 'failed' ? '#ff4d4f' : '#ddd'
             return (
               <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0' }}>
                 <span style={{ width: 24, fontSize: 14 }}>{info.icon}</span>
-                <span style={{ width: 100, fontSize: 13, color: p.status === 'running' ? '#333' : '#999', fontWeight: p.status === 'running' ? 600 : 400 }}>
+                <span style={{ width: 100, fontSize: 13, color: isActive ? '#333' : '#999', fontWeight: isActive ? 600 : 400 }}>
                   {info.label}
                   {info.provider === 'deepseek' && dsKeyCount > 0 && (
                     <span style={{ fontSize: 10, color: '#999', marginLeft: 4 }}>
@@ -737,7 +745,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                   )}
                 </span>
                 <div style={{ flex: 1, height: 6, background: '#f0f0f0', borderRadius: 3, overflow: 'hidden' }}>
-                  {p.status === 'running' ? (
+                  {isActive ? (
                     <div style={{ width: `${Math.max(pct, 5)}%`, height: '100%', background: '#1890ff', borderRadius: 3, transition: 'width 0.3s' }} />
                   ) : p.status === 'done' ? (
                     <div style={{ width: '100%', height: '100%', background: '#07c160', borderRadius: 3 }} />
@@ -746,7 +754,7 @@ export default function ImportPage({ onImportComplete, existingPersons, onExtrac
                   ) : null}
                 </div>
                 <span style={{ width: 56, fontSize: 11, color: statusColor, textAlign: 'right' }}>
-                  {p.status === 'pending' ? '等待中' : p.status === 'running' ? `${p.current}/${p.total}` : p.status === 'done' ? '完成' : '失败'}
+                  {p.status === 'pending' ? '等待中' : p.status === 'running' ? `${p.current}/${p.total}` : p.status === 'review' ? '审查中' : p.status === 'done' ? '完成' : '失败'}
                 </span>
               </div>
             )

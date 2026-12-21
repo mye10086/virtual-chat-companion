@@ -113,9 +113,13 @@ describe('structured facts profile', () => {
     const fetchMock = vi.fn().mockResolvedValue(completion([rawFact()]))
     vi.stubGlobal('fetch', fetchMock)
 
+    const stages: Array<string | undefined> = []
     const result = await FactsService.extract(
-      'GKL生子有风险', history, config, undefined, undefined, 'fast', '维生素COLA'
+      'GKL生子有风险', history, config,
+      (progress) => stages.push(progress.stage),
+      undefined, 'fast', '维生素COLA'
     )
+    expect(stages).toEqual(['batches', 'review'])
     expect(result.profile).toContain('【核心档案】')
     expect(result.profile).toContain('多多是一只布偶猫')
     expect(result.data?.sources.m1.senderName).toBe('GKL生子有风险')

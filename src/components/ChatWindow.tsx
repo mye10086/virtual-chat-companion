@@ -13,6 +13,12 @@ function toLocalFileUrl(filePath: string): string {
   return `local-file:///${filePath.replace(/\\/g, '/')}`
 }
 
+function formatElapsedTime(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return minutes > 0 ? `${minutes} 分 ${seconds} 秒` : `${seconds} 秒`
+}
+
 interface ChatWindowProps {
   activePerson: DigitalPerson | null
   conversation: ConversationMessage[]
@@ -43,6 +49,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
   const [draft, setDraft] = useState('')
   const [regenerating, setRegenerating] = useState(false)
   const [progressLabel, setProgressLabel] = useState('')
+  const [stageElapsedSeconds, setStageElapsedSeconds] = useState(0)
   const [factsProgress, setFactsProgress] = useState<{ current: number; total: number } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -51,6 +58,19 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [conversation])
+
+  useEffect(() => {
+    if (!regenerating || !progressLabel) {
+      setStageElapsedSeconds(0)
+      return
+    }
+    const startedAt = Date.now()
+    setStageElapsedSeconds(0)
+    const timer = window.setInterval(() => {
+      setStageElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [regenerating, progressLabel])
 
   useEffect(() => {
     if (showProfilePanel && activeTab === 'rag' && activePerson?.ragStatus === 'ready') {
@@ -254,8 +274,13 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
           activePerson.chatHistory,
           activeApiConfig!,
           (p) => {
-            setFactsProgress({ current: p.currentBatch, total: p.totalBatches })
-            setProgressLabel(`已处理 ${p.currentBatch}/${p.totalBatches} 批`)
+            if (p.stage === 'review') {
+              setFactsProgress(null)
+              setProgressLabel('批次已完成，正在对照原文审查并压缩核心档案（最后一步，可能较慢）')
+            } else {
+              setFactsProgress({ current: p.currentBatch, total: p.totalBatches })
+              setProgressLabel(`已处理 ${p.currentBatch}/${p.totalBatches} 批`)
+            }
           },
           ac.signal,
           qualityMode,
@@ -458,7 +483,10 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
         activePerson.factsData,
         activeApiConfig,
         (p) => {
-          if (p.totalBatches > 0) {
+          if (p.stage === 'review') {
+            setFactsProgress(null)
+            setProgressLabel('新批次已完成，正在对照原文审查并压缩核心档案（最后一步，可能较慢）')
+          } else if (p.totalBatches > 0) {
             setFactsProgress({ current: p.currentBatch, total: p.totalBatches })
             setProgressLabel(`增量更新 ${p.currentBatch}/${p.totalBatches} 批`)
           } else {
@@ -764,6 +792,11 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                 <div className="loading-spinner" />
                 <p>{activeTab === 'facts' ? '正在分析事实档案...' : '正在分析说话风格...'}</p>
                 <p style={{ color: '#666', fontSize: 13, minHeight: 20 }}>{progressLabel}</p>
+                {stageElapsedSeconds > 0 && (
+                  <p style={{ color: '#999', fontSize: 12, margin: 0 }}>
+                    本阶段已等待 {formatElapsedTime(stageElapsedSeconds)}
+                  </p>
+                )}
                 {factsProgress && factsProgress.total > 0 && (
                   <div style={{ width: '80%', height: 6, background: '#eee', borderRadius: 3, overflow: 'hidden' }}>
                     <div style={{
