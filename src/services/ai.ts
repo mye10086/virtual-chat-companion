@@ -12,6 +12,31 @@ interface ChatResponse {
   }>
 }
 
+function isFutureScheduleQuestion(text: string): boolean {
+  if (/生日|纪念日|周年|每年|周期/.test(text)) return false
+  return /什么时候|啥时候|何时|哪天|几号|几时/.test(text) &&
+    /回来|回去|返回|出发|到达|见面|约会|开始|结束|截止|放假|开学|上班|下班|放学|到期|离开/.test(text)
+}
+
+function hasUnqualifiedExpiredDate(text: string, now: Date): boolean {
+  const datePattern = /(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/g
+  for (const match of text.matchAll(datePattern)) {
+    const year = match[1] ? Number(match[1]) : now.getFullYear()
+    const month = Number(match[2])
+    const day = Number(match[3])
+    const candidate = new Date(year, month - 1, day, 23, 59, 59, 999)
+    if (candidate.getFullYear() !== year || candidate.getMonth() !== month - 1 || candidate.getDate() !== day) continue
+    if (candidate.getTime() >= now.getTime()) continue
+
+    const start = Math.max(0, ...['。', '！', '？', '!', '?', '\n', '|'].map(mark => text.lastIndexOf(mark, match.index) + 1))
+    const remaining = text.slice(match.index)
+    const endMatch = remaining.match(/[。！？!?\n|]/)
+    const sentence = text.slice(start, endMatch ? match.index + endMatch.index! : text.length)
+    if (!/已经|早已|过了|过去|之前|原先|当时|曾经|那年|去年|历史|过期/.test(sentence)) return true
+  }
+  return false
+}
+
 export class AiService {
   static async chat(
     person: DigitalPerson,
@@ -111,7 +136,10 @@ ${imageList}
 - 对方要求看某类照片时，先检查照片内容和上下文：找到就直接发真实照片；没找到就不要输出 IMAGE 标记，改用自然的话回应，绝不能随机发一张或假装有照片
 - 对方说“最近”时，比较目录里的拍摄/发送日期，优先选匹配内容中最新的一张
 - 每轮最多发 1 个表情包或 1 张照片
-- 只有对方聊到适合发表情/照片的话题时才发`
+- 只有对方聊到适合发表情/照片的话题时才发
+
+【回答前最后检查】
+如果对方刚问的是未来安排，最后再核对一次当前日期。已经过去的日期不得作为未来答案；没有更新安排就说尚未重新确定。即使你在前几轮已经错误地重复过旧日期，这一轮也必须纠正，不能为了保持上下文一致而继续错误。`
       },
       ...recentContext.map(m => ({
         role: m.role === 'user' ? 'user' : 'assistant',
@@ -161,7 +189,11 @@ ${imageList}
     }
 
     const data = await response.json()
-    const aiContent = data.choices[0].message.content || ''
+    let aiContent = data.choices[0].message.content || ''
+    const latestUserMessage = [...recentContext].reverse().find(m => m.role === 'user' && !m.isEmoji && !m.isImage)
+    aiContent = await this.repairExpiredScheduleAnswer(
+      latestUserMessage?.content || '', aiContent, person.name, url, apiKey, config
+    )
     const resultMessages: any[] = []
     const parts = aiContent.split('|||').flatMap((p: string) => p.split(/\n+/)).map((p: string) => p.trim()).filter((p: string) => p.length > 0)
 
@@ -218,6 +250,46 @@ ${imageList}
     }
 
     return { messages: resultMessages }
+  }
+
+  private static async repairExpiredScheduleAnswer(
+    question: string,
+    draft: string,
+    personName: string,
+    url: string,
+    apiKey: string,
+    config: AliyunConfig
+  ): Promise<string> {
+    if (!isFutureScheduleQuestion(question) || !hasUnqualifiedExpiredDate(draft, new Date())) return draft
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: config.chatModel || DEFAULT_CHAT_MODEL,
+          messages: [{
+            role: 'system',
+            content: `${this.timeContext()}\n你负责纠正"${personName}"聊天回答中的时间错误。原回答把一个已经过去的日期直接当成了未来安排。请保留原回答的口语语气，但必须指出旧日期已经过去；如果没有更新后的安排，就自然地说还没重新确定。不得编造新日期，不得解释你是 AI 或提到纠错过程。`
+          }, {
+            role: 'user',
+            content: `对方刚才问：${question}\n需要纠正的原回答：${draft}\n请直接给出纠正后的聊天回答。`
+          }],
+          temperature: 0.2,
+          max_tokens: 500
+        }),
+        signal: AbortSignal.timeout(60000)
+      })
+      if (!response.ok) return draft
+      const data = await response.json()
+      return data.choices?.[0]?.message?.content?.trim() || draft
+    } catch (err) {
+      console.warn('过期日期纠错失败，保留原回复:', err)
+      return draft
+    }
   }
 
   private static timeContext(): string {

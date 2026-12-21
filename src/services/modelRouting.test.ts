@@ -106,6 +106,43 @@ describe('model request routing', () => {
     expect(prompt).toContain('如果旧计划已过期且没有更新后的安排')
     expect(prompt).toContain('绝不能自行编造一个新日期')
     expect(prompt).toContain('必须结合记录日期和当前时间使用')
+    expect(prompt).toContain('即使你在前几轮已经错误地重复过旧日期')
+  })
+
+  it('repairs an expired schedule answer instead of repeating earlier mistakes', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 21, 15, 18))
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(completion('7月7号啊，都说了好几遍了'))
+      .mockResolvedValueOnce(completion('之前说的7月7号已经过了，新的时间还没定'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(AiService.chat(person, [
+      { id: 'old-answer', role: 'assistant', content: '不是说了嘛，7月7号', timestamp: '2026-12-21T07:17:00.000Z' },
+      { id: 'question', role: 'user', content: '那你什么时候回来', timestamp: '2026-12-21T07:18:00.000Z' }
+    ], aliyunConfig)).resolves.toEqual({
+      messages: [{ text: '之前说的7月7号已经过了，新的时间还没定', emoji: undefined, image: undefined }]
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const repairBody = requestBody(fetchMock, 1)
+    expect(repairBody.messages[0].content).toContain('2026年12月21日')
+    expect(repairBody.messages[0].content).toContain('不得编造新日期')
+    expect(repairBody.messages[1].content).toContain('那你什么时候回来')
+    expect(repairBody.messages[1].content).toContain('7月7号啊，都说了好几遍了')
+  })
+
+  it('does not rewrite a schedule answer that explicitly marks the date as past', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 21, 15, 18))
+    const fetchMock = vi.fn().mockResolvedValue(completion('之前说的7月7号已经过了，新的时间还没定'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await AiService.chat(person, [{
+      id: 'question', role: 'user', content: '那你什么时候回来', timestamp: '2026-12-21T07:18:00.000Z'
+    }], aliyunConfig)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('uses the same Aliyun role model for proactive chat', async () => {
