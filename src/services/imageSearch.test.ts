@@ -36,4 +36,13 @@ describe('findImageByDescription', () => {
     expect(findImageByDescription(catalog, '照片')).toBeUndefined()
     expect(findImageByDescription([], '健身')).toBeUndefined()
   })
+
+  it('extracts the actual subject from a natural photo request', () => {
+    const cats = [
+      { index: 1, path: '/images/screenshot.jpg', visualDesc: '手机聊天界面截图' },
+      { index: 2, path: '/images/cat.jpg', visualDesc: '一只长毛猫站在木地板上' }
+    ]
+    expect(findImageByDescription(cats, '给我看看你的猫')?.path).toBe('/images/cat.jpg')
+    expect(findImageByDescription(cats, '猫')?.path).toBe('/images/cat.jpg')
+  })
 })

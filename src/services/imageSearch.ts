@@ -7,6 +7,13 @@ export interface ImageSearchItem {
 }
 
 const GENERIC_TERMS = new Set(['图片', '照片', '一张', '看看', '给我', '发来', '发张', '这张'])
+const REQUEST_PREFIX = /^(?:(?:请|麻烦|能不能|可以|给我|让我|我想|我要|看看|看下|看一下|发张|发一张|发来|展示一下|你的|我的|你|我)\s*)+/
+
+function requestTopic(query: string): string {
+  const normalized = query.toLowerCase().trim()
+  const topic = normalized.replace(REQUEST_PREFIX, '').trim()
+  return topic || normalized
+}
 
 function queryTerms(query: string): string[] {
   const normalized = query.toLowerCase().trim()
@@ -29,11 +36,11 @@ function queryTerms(query: string): string[] {
 
 function relevance(item: ImageSearchItem, query: string): number {
   const haystack = `${item.visualDesc || ''} ${item.context || ''}`.toLowerCase()
-  const normalized = query.toLowerCase().trim()
+  const normalized = requestTopic(query)
   if (!haystack.trim() || !normalized || GENERIC_TERMS.has(normalized)) return 0
-  if (normalized.length >= 2 && haystack.includes(normalized)) return 1
+  if (haystack.includes(normalized)) return 1
 
-  const terms = queryTerms(query)
+  const terms = queryTerms(normalized)
   if (terms.length === 0) return 0
   const matched = terms.filter(term => haystack.includes(term)).length
   return matched / terms.length

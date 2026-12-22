@@ -39,6 +39,10 @@ function hasUnqualifiedExpiredDate(text: string, now: Date): boolean {
   return false
 }
 
+function isMoreImagesRequest(text: string): boolean {
+  return /^(?:还有吗|还有呢|还有别的吗|还有其他的吗|还有照片吗|再来一张|再来张|下一张|换一张|继续发)[！!？?。]*$/.test(text.trim())
+}
+
 export class AiService {
   static async chat(
     person: DigitalPerson,
@@ -172,6 +176,8 @@ ${imageList}
 - 想发表情包时，在消息末尾加 [EMOJI:描述]，例如 [EMOJI:开心]
 - 只有当目录里确实存在与当前话题直接相关的照片时，才用 [IMAGE:#编号] 引用那一张；优先使用编号，不要凭空创造编号
 - 对方要求看某类照片时，先检查照片内容和上下文：找到就直接发真实照片；没找到就不要输出 IMAGE 标记，改用自然的话回应，绝不能随机发一张或假装有照片
+- 不要只输出“[图片]”或“[照片]”占位；发图必须使用有效的 [IMAGE:#编号]
+- 对方追问“还有吗”“再来一张”时，沿用上一轮的图片主题，并优先选择本轮尚未发送的另一张匹配照片
 - 对方说“最近”时，比较目录里的拍摄/发送日期，优先选匹配内容中最新的一张
 - 每轮最多发 1 个表情包或 1 张照片
 - 只有对方聊到适合发表情/照片的话题时才发
@@ -238,6 +244,28 @@ ${imageList}
       let text = part
       let emoji: string | undefined
       let image: string | undefined
+
+      // 兼容模型偶尔只返回“[图片]”的情况：按最近的真实诉求选图，绝不显示占位文字。
+      if (/^\[(?:图片|照片)\]$/.test(text)) {
+        text = ''
+        const wantsMore = isMoreImagesRequest(latestUserMessage?.content || '')
+        const lastShown = [...recentContext].reverse().find(m => m.role === 'assistant' && m.isImage && m.imagePath)
+        const candidates = wantsMore && lastShown
+          ? imageCatalog.filter(item => item.path !== lastShown.imagePath)
+          : imageCatalog
+        const previousRequest = [...recentContext].reverse().find(m =>
+          m.role === 'user' && !m.isImage && !m.isEmoji && m.content.trim() && !isMoreImagesRequest(m.content)
+        )
+        image = previousRequest
+          ? findImageByDescription(candidates, previousRequest.content)?.path
+          : undefined
+        if (!image && wantsMore && lastShown) {
+          const previousImage = imageCatalog.find(item => item.path === lastShown.imagePath)
+          const topic = previousImage?.visualDesc || previousImage?.context
+          if (topic) image = findImageByDescription(candidates, topic)?.path
+        }
+        if (!image) text = wantsMore ? '没有其他相关照片了' : '没找到相关照片'
+      }
 
       const emojiMatch = text.match(/\[EMOJI:(.+?)\]/)
       const imageMatch = text.match(/\[IMAGE:#(\d+)\]/)

@@ -434,4 +434,58 @@ describe('model request routing', () => {
       messages: [{ text: '你看', emoji: undefined, image: undefined }]
     })
   })
+
+  it('turns a bare image placeholder into another relevant photo for a follow-up', async () => {
+    const imagePerson: DigitalPerson = {
+      ...person,
+      chatHistory: [1, 2].map(index => ({
+        id: `cat-${index}`, senderName: '小林', content: '[图片]', timestamp: `2026-01-0${index}T08:00:00.000Z`,
+        isImage: true, imagePath: `/images/cat-${index}.jpg`, isEmoji: false
+      }))
+    }
+    vi.stubGlobal('window', {
+      electronAPI: {
+        getAppDataPath: async () => '/data',
+        readJson: async () => JSON.stringify([1, 2].map(index => ({
+          imagePath: `/images/cat-${index}.jpg`, description: '一只长毛猫站在木地板上'
+        })))
+      }
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(completion('[图片]')))
+    const context: ConversationMessage[] = [
+      { id: 'u1', role: 'user', content: '给我看看你的猫', timestamp: '2026-12-22T06:00:00.000Z' },
+      { id: 'a1', role: 'assistant', content: '', timestamp: '2026-12-22T06:00:01.000Z', isImage: true, imagePath: '/images/cat-1.jpg' },
+      { id: 'u2', role: 'user', content: '还有吗', timestamp: '2026-12-22T06:01:00.000Z' }
+    ]
+
+    await expect(AiService.chat(imagePerson, context, aliyunConfig)).resolves.toEqual({
+      messages: [{ text: '', emoji: undefined, image: '/images/cat-2.jpg' }]
+    })
+  })
+
+  it('says there are no more matching photos instead of showing a placeholder', async () => {
+    const imagePerson: DigitalPerson = {
+      ...person,
+      chatHistory: [{
+        id: 'cat-1', senderName: '小林', content: '[图片]', timestamp: '2026-01-01T08:00:00.000Z',
+        isImage: true, imagePath: '/images/cat-1.jpg', isEmoji: false
+      }]
+    }
+    vi.stubGlobal('window', {
+      electronAPI: {
+        getAppDataPath: async () => '/data',
+        readJson: async () => JSON.stringify([{ imagePath: '/images/cat-1.jpg', description: '一只长毛猫站在木地板上' }])
+      }
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(completion('[图片]')))
+    const context: ConversationMessage[] = [
+      { id: 'u1', role: 'user', content: '给我看看你的猫', timestamp: '2026-12-22T06:00:00.000Z' },
+      { id: 'a1', role: 'assistant', content: '', timestamp: '2026-12-22T06:00:01.000Z', isImage: true, imagePath: '/images/cat-1.jpg' },
+      { id: 'u2', role: 'user', content: '还有吗', timestamp: '2026-12-22T06:01:00.000Z' }
+    ]
+
+    await expect(AiService.chat(imagePerson, context, aliyunConfig)).resolves.toEqual({
+      messages: [{ text: '没有其他相关照片了', emoji: undefined, image: undefined }]
+    })
+  })
 })
