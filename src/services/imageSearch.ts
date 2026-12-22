@@ -1,3 +1,5 @@
+import { matchImageCategory } from './imageCategories'
+
 export interface ImageSearchItem {
   index: number
   path: string
@@ -39,6 +41,9 @@ function relevance(item: ImageSearchItem, query: string): number {
   const normalized = requestTopic(query)
   if (!haystack.trim() || !normalized || GENERIC_TERMS.has(normalized)) return 0
   if (haystack.includes(normalized)) return 1
+
+  const queryCategory = matchImageCategory(normalized)
+  if (queryCategory && matchImageCategory(item.visualDesc || '') === queryCategory) return 0.8
 
   const terms = queryTerms(normalized)
   if (terms.length === 0) return 0

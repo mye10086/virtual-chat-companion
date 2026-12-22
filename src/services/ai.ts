@@ -43,6 +43,12 @@ function isMoreImagesRequest(text: string): boolean {
   return /^(?:还有吗|还有呢|还有别的吗|还有其他的吗|还有照片吗|再来一张|再来张|下一张|换一张|继续发)[！!？?。]*$/.test(text.trim())
 }
 
+function isPhotoRequest(text: string): boolean {
+  const normalized = text.trim()
+  if (isMoreImagesRequest(normalized)) return true
+  return /照片|图片|发张|发一张|来一张/.test(normalized) && /看看|看下|看一下|给我|发|展示|分享/.test(normalized)
+}
+
 export class AiService {
   static async chat(
     person: DigitalPerson,
@@ -69,6 +75,25 @@ export class AiService {
     const imageList = this.formatImageList(imageCatalog)
     const { recentContext, summary: sessionSummary, pendingTranscript } = buildSessionContext(person, context)
     const latestUserMessage = [...recentContext].reverse().find(m => m.role === 'user' && !m.isEmoji && !m.isImage)
+    const selectRequestedImage = (): string | undefined => {
+      const request = latestUserMessage?.content || ''
+      const wantsMore = isMoreImagesRequest(request)
+      const lastShown = [...recentContext].reverse().find(m => m.role === 'assistant' && m.isImage && m.imagePath)
+      const candidates = wantsMore && lastShown
+        ? imageCatalog.filter(item => item.path !== lastShown.imagePath)
+        : imageCatalog
+      const previousRequest = [...recentContext].reverse().find(m =>
+        m.role === 'user' && !m.isImage && !m.isEmoji && m.content.trim() && !isMoreImagesRequest(m.content)
+      )
+      const query = wantsMore ? previousRequest?.content || '' : request
+      let selected = query ? findImageByDescription(candidates, query) : undefined
+      if (!selected && wantsMore && lastShown) {
+        const previousImage = imageCatalog.find(item => item.path === lastShown.imagePath)
+        const topic = previousImage?.visualDesc || previousImage?.context
+        if (topic) selected = findImageByDescription(candidates, topic)
+      }
+      return selected?.path
+    }
     const turnStylePlan = createTurnStylePlan(
       person.chatHistory, person.name, person.userName, latestUserMessage?.content || ''
     )
@@ -245,27 +270,9 @@ ${imageList}
       let emoji: string | undefined
       let image: string | undefined
 
-      // 兼容模型偶尔只返回“[图片]”的情况：按最近的真实诉求选图，绝不显示占位文字。
-      if (/^\[(?:图片|照片)\]$/.test(text)) {
-        text = ''
-        const wantsMore = isMoreImagesRequest(latestUserMessage?.content || '')
-        const lastShown = [...recentContext].reverse().find(m => m.role === 'assistant' && m.isImage && m.imagePath)
-        const candidates = wantsMore && lastShown
-          ? imageCatalog.filter(item => item.path !== lastShown.imagePath)
-          : imageCatalog
-        const previousRequest = [...recentContext].reverse().find(m =>
-          m.role === 'user' && !m.isImage && !m.isEmoji && m.content.trim() && !isMoreImagesRequest(m.content)
-        )
-        image = previousRequest
-          ? findImageByDescription(candidates, previousRequest.content)?.path
-          : undefined
-        if (!image && wantsMore && lastShown) {
-          const previousImage = imageCatalog.find(item => item.path === lastShown.imagePath)
-          const topic = previousImage?.visualDesc || previousImage?.context
-          if (topic) image = findImageByDescription(candidates, topic)?.path
-        }
-        if (!image) text = wantsMore ? '没有其他相关照片了' : '没找到相关照片'
-      }
+      // 模型只返回占位符时，由本地目录接管选图，避免把占位文字显示给用户。
+      const bareImagePlaceholder = /^\[(?:图片|照片)\]$/.test(text)
+      if (bareImagePlaceholder) text = ''
 
       const emojiMatch = text.match(/\[EMOJI:(.+?)\]/)
       const imageMatch = text.match(/\[IMAGE:#(\d+)\]/)
@@ -284,6 +291,17 @@ ${imageList}
       if (imageQueryMatch) {
         text = text.replace(/\[IMAGE:(?!#).+?\]/g, '').trim()
         image = findImageByDescription(imageCatalog, imageQueryMatch[1])?.path
+      }
+
+      // 即使用户明确要图时模型漏掉了 IMAGE 标记，也按目录补选，不再只显示“...”。
+      if (!image && isPhotoRequest(latestUserMessage?.content || '')) {
+        image = selectRequestedImage()
+      }
+      if (image && /^[.…。！!？?\s]+$/.test(text)) text = ''
+      if (!image && bareImagePlaceholder) {
+        text = isMoreImagesRequest(latestUserMessage?.content || '')
+          ? '好像就这张了'
+          : '没翻到，找到了再给你看'
       }
 
       if (emojiMatch) {

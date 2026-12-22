@@ -37,6 +37,15 @@ describe('findImageByDescription', () => {
     expect(findImageByDescription([], '健身')).toBeUndefined()
   })
 
+  it('matches broad outing requests to scenery without requiring identical words', () => {
+    const scenery = [
+      { index: 1, path: '/images/sunset.jpg', visualDesc: '城市上空的粉色晚霞', timestamp: '2025-01-01T00:00:00.000Z' },
+      { index: 2, path: '/images/mountain.jpg', visualDesc: '山间湖泊风景', timestamp: '2025-02-01T00:00:00.000Z' }
+    ]
+    expect(findImageByDescription(scenery, '看看你出去玩拍的照片')?.path).toBe('/images/mountain.jpg')
+    expect(findImageByDescription(scenery.slice(0, 1), '看看你出去玩拍的照片')?.path).toBe('/images/sunset.jpg')
+  })
+
   it('extracts the actual subject from a natural photo request', () => {
     const cats = [
       { index: 1, path: '/images/screenshot.jpg', visualDesc: '手机聊天界面截图' },
