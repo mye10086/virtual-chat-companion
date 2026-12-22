@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AliyunConfig, ApiConfig, ChatMessage, DigitalPerson } from '../types'
+import { AliyunConfig, ApiConfig, ChatMessage, ConversationMessage, DigitalPerson } from '../types'
 import { AiService } from './ai'
 import { callLlm, FactsService } from './facts'
 import { DeepSeekService } from './deepseek'
@@ -79,6 +79,55 @@ describe('model request routing', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://dashscope.example.com/compatible-mode/v1/chat/completions')
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer synthetic-aliyun-key')
     expect(requestBody(fetchMock).model).toBe('qwen-plus-latest')
+  })
+
+  it('keeps a user first-person fitness fact in the immediate conversation', async () => {
+    const context: ConversationMessage[] = [
+      { id: 'fact', role: 'user', content: '我健身三年了', timestamp: '2026-12-22T04:00:00.000Z' },
+      { id: 'a1', role: 'assistant', content: '练什么，练车吗', timestamp: '2026-12-22T04:01:00.000Z' },
+      { id: 'clarify', role: 'user', content: '健身', timestamp: '2026-12-22T04:02:00.000Z' },
+      { id: 'a2', role: 'assistant', content: '哦哦健身啊', timestamp: '2026-12-22T04:03:00.000Z' },
+      { id: 'question', role: 'user', content: '你记不记得我健身多久了', timestamp: '2026-12-22T04:04:00.000Z' }
+    ]
+    const fetchMock = vi.fn().mockResolvedValue(completion('你健身三年了'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(AiService.chat(person, context, aliyunConfig)).resolves.toEqual({
+      messages: [{ text: '你健身三年了', emoji: undefined, image: undefined }]
+    })
+    const body = requestBody(fetchMock)
+    expect(body.messages[0].content).toContain('用户消息里的“我”指用户本人')
+    expect(body.messages[0].content).toContain('应直接回答三年')
+    expect(body.messages.slice(1).map((message: any) => message.content)).toEqual([
+      '我健身三年了', '练什么，练车吗', '健身', '哦哦健身啊', '你记不记得我健身多久了'
+    ])
+  })
+
+  it('combines the rolling summary, pending originals and recent messages', async () => {
+    const rememberedPerson: DigitalPerson = {
+      ...person,
+      userName: '小周',
+      sessionSummary: '用户小周明确说自己健身三年。',
+      sessionSummaryThroughId: 'm5'
+    }
+    const context: ConversationMessage[] = Array.from({ length: 30 }, (_, index) => ({
+      id: `m${index + 1}`,
+      role: index === 29 ? 'user' : index % 2 === 0 ? 'user' : 'assistant',
+      content: index === 29 ? '你记不记得我健身多久了' : `第 ${index + 1} 条消息`,
+      timestamp: '2026-12-22T04:00:00.000Z'
+    }))
+    const fetchMock = vi.fn().mockResolvedValue(completion('你健身三年了'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await AiService.chat(rememberedPerson, context, aliyunConfig)
+    const body = requestBody(fetchMock)
+    expect(body.messages[0].content).toContain('用户小周明确说自己健身三年。')
+    expect(body.messages[0].content).toContain('第 6 条消息')
+    expect(body.messages[0].content).toContain('第 10 条消息')
+    expect(body.messages[0].content).not.toContain('第 11 条消息')
+    expect(body.messages).toHaveLength(21)
+    expect(body.messages[1].content).toBe('第 11 条消息')
+    expect(body.messages[20].content).toBe('你记不记得我健身多久了')
   })
 
   it('grounds historical schedules in the current date and their original timestamps', async () => {

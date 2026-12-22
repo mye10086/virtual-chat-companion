@@ -77,6 +77,9 @@ export interface DigitalPerson {
   bioUpdatedAt?: string
   bioStatus?: FactsProfileStatus
   bioError?: string
+  sessionSummary?: string
+  sessionSummaryThroughId?: string
+  sessionSummaryUpdatedAt?: string
   stylePersona?: string
   stylePersonaUpdatedAt?: string
   stylePersonaStatus?: FactsProfileStatus

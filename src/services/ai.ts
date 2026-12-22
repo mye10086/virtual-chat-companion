@@ -4,6 +4,7 @@ import { EmojiDescService } from './emojiDesc'
 import { DEFAULT_CHAT_MODEL, getAliyunEmbeddingModel } from './aliyun'
 import { findImageByDescription } from './imageSearch'
 import { createTurnStylePlan } from './styleStats'
+import { buildSessionContext } from './sessionMemory'
 
 interface ChatResponse {
   messages: Array<{
@@ -62,7 +63,7 @@ export class AiService {
       .join('\n')
     const imageCatalog = await this.buildImageCatalog(person)
     const imageList = this.formatImageList(imageCatalog)
-    const recentContext = context.slice(-20)
+    const { recentContext, summary: sessionSummary, pendingTranscript } = buildSessionContext(person, context)
     const latestUserMessage = [...recentContext].reverse().find(m => m.role === 'user' && !m.isEmoji && !m.isImage)
     const turnStylePlan = createTurnStylePlan(
       person.chatHistory, person.name, person.userName, latestUserMessage?.content || ''
@@ -98,6 +99,13 @@ export class AiService {
       ? `\n\n【当前状态与近期安排】\n${currentState}\n\n这里只记录当前有效状态；如果当前对话有双方最新确认的变化，以当前对话为准。`
       : ''
 
+    const sessionSummaryBlock = sessionSummary
+      ? `\n【当前会话的滚动摘要】\n${sessionSummary}\n`
+      : ''
+    const pendingSessionBlock = pendingTranscript
+      ? `\n【当前会话中尚未并入摘要的稍早原文】\n${pendingTranscript}\n`
+      : ''
+
     const userBlock = userBio && person.userName
       ? `\n\n【你正在和"${person.userName}"聊天 - 用户小传】\n${userBio}\n\n这就是你聊天的对象。具体旧事由相关历史记忆补充，不要为了填充细节而编造。`
       : (person.userName && person.userPersona && person.userPersona.trim())
@@ -131,6 +139,11 @@ export class AiService {
 - 没写年份的日期必须结合该条记忆的记录日期理解，不能每到新的一年就自动沿用；只有生日、纪念日等明确会周期重复的事件，才可以推算下一次日期。
 - 同一事项以当前对话里最新的明确说法为优先，其次才是最新的历史记忆。旧计划与当前对话冲突时，采用当前对话。
 
+【当前会话记忆与人物指代 - 必须执行】
+- 当前会话包括下方滚动摘要、尚未摘要的稍早原文，以及消息列表里的近期对话。回答“你记不记得”“我刚才说了什么”“我多久了”等问题前，必须先检查这三处，不得没检查就反问或回答不知道。
+- 用户消息里的“我”指用户本人，不是${person.name}。例如用户说“我健身三年了”，应记住用户健身三年；之后用户问“我健身多久了”，应直接回答三年，除非用户后来更正了时长。
+- 当前会话里用户明确说过的事实优先于旧档案和模型猜测。不得把用户的经历安到${person.name}身上。
+${sessionSummaryBlock}${pendingSessionBlock}
 你正在扮演一个名叫"${person.name}"的人。你不是 AI 助手，不是客服，是一个真人。完全模仿这个人的说话风格、语气、用词习惯和表达方式。
 
 以下是${person.name}的历史聊天记录样本（方括号内是原始记录日期；样本主要用于模仿语气，其中的计划必须按上述规则校准）：
