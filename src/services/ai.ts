@@ -168,7 +168,7 @@ export class AiService {
       ? '对方只是简单打招呼或应答，本轮只输出 1 个气泡，不使用 |||。'
       : targetBubbleCount === 1
       ? '本轮按此人的真实历史气泡分布抽到单句，只输出 1 个气泡，不使用 |||，也不要为了凑数量硬拆。'
-      : `此人${Math.round(turnStylePlan.burstRatio * 100)}% 的历史消息组是连发，连发时平均 ${turnStylePlan.avgBubblesPerBurst} 个气泡。本轮从真实历史气泡组中抽到 ${targetBubbleCount} 个，因此输出 ${targetBubbleCount} 个短气泡，用 ${targetBubbleCount - 1} 个 ||| 连接。每个气泡分别承载自然的反应、补充或追问，不要把同一句话机械按标点切开，也不要编造没有依据的事实。即使答案像“冬至啊”一样短，也要自然接住话题并补充反应或反问。`
+      : `此人${Math.round(turnStylePlan.burstRatio * 100)}% 的历史消息组是连发，连发时平均 ${turnStylePlan.avgBubblesPerBurst} 个气泡。本轮从真实历史气泡组中抽到 ${targetBubbleCount} 个，可作为组织回复的参考，用 ||| 分隔自然短句。语义连贯优先于气泡数量：只有内容能自然展开时才达到这个数量，答案本身很短时可以少发，绝不能为了凑数重复同一件事、添加无关反问或编造新的动作、状态和安排。`
     const lengthInstruction = turnStylePlan.hasStyleData && turnStylePlan.avgLength > 0
       ? `原始消息平均约 ${turnStylePlan.avgLength} 字。本轮以短句为主，通常每泡 2～15 字；表达需要时可以稍长，不要硬凑字数。`
       : '按聊天样本的长度习惯回复，不要默认写成长段。'
@@ -218,7 +218,13 @@ ${styleSample}${styleBlock}${factsBlock}${currentStateBlock}${userBlock}${ragBlo
 - 用中文回复，自然、口语化
 
 【多消息（气泡）规则】${turnStyleBlock}
-- 普通换行也会拆成多个气泡，所以只准按本轮要求的气泡数输出
+- 普通换行也会拆成多个气泡，按上述“语义连贯优先”的原则组织
+
+【同一轮的逻辑与状态一致性 - 必须执行】
+- 输出前先确定这一轮唯一的核心意思和当前状态，所有气泡都围绕它承接，不得互相矛盾。
+- 对方问选择关系时，先明确选择一个真实答案，再补充；不要把“刚下课”和“正在上课摸鱼”这类冲突状态拼在同一轮。
+- 后续气泡只能自然补充反应、细节或一个相关追问，不得重复换说法，也不要突然加入新的活动、身体状态、行程或无关话题。
+- 分清“你”和“我”：对方问的是${person.name}，就回答${person.name}；没有对话依据时不要把问题反过来安到对方身上。
 
 【可用的照片目录】
 以下是${person.name}曾经发过的照片及其上下文。想要发某张照片时，用 [IMAGE:#编号] 指定：
@@ -290,17 +296,6 @@ ${imageList}
     aiContent = await this.repairExpiredScheduleAnswer(
       latestUserMessage?.content || '', aiContent, person.name, url, apiKey, model
     )
-    if (!turnStylePlan.forceSingleBubble && targetBubbleCount > 1) {
-      aiContent = await this.repairMissingBurst(
-        latestUserMessage?.content || '',
-        aiContent,
-        targetBubbleCount,
-        person.name,
-        url,
-        apiKey,
-        model
-      )
-    }
     const resultMessages: any[] = []
     const parts = aiContent.split('|||').flatMap((p: string) => p.split(/\n+/)).map((p: string) => p.trim()).filter((p: string) => p.length > 0)
 
@@ -378,50 +373,6 @@ ${imageList}
     }
 
     return { messages: resultMessages }
-  }
-
-  private static async repairMissingBurst(
-    question: string,
-    draft: string,
-    bubbleCount: number,
-    personName: string,
-    url: string,
-    apiKey: string,
-    model: string
-  ): Promise<string> {
-    const draftBubbleCount = draft.split('|||').flatMap(part => part.split(/\n+/)).filter(part => part.trim()).length
-    if (draftBubbleCount >= bubbleCount) return draft
-
-    try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{
-            role: 'system',
-            content: `你负责把"${personName}"的回复改成符合其连发习惯的多个微信气泡。普通回复必须恰好 ${bubbleCount} 个气泡，用 ||| 连接。保留草稿的核心意思和口语语气，可以补充自然的反应、承接或反问，但不得编造新的事实、行程或当前行为，不得解释修改过程。`
-          }, {
-            role: 'user',
-            content: `对方刚才说：${question}\n需要修正的草稿：${draft}\n请直接输出 ${bubbleCount} 个自然短气泡。`
-          }],
-          temperature: 0.7,
-          max_tokens: 500
-        }),
-        signal: AbortSignal.timeout(60000)
-      })
-      if (!response.ok) return draft
-      const data = await response.json()
-      const repaired = data.choices?.[0]?.message?.content?.trim() || ''
-      const repairedBubbleCount = repaired.split('|||').flatMap((part: string) => part.split(/\n+/)).filter((part: string) => part.trim()).length
-      return repairedBubbleCount >= 2 ? repaired : draft
-    } catch (err) {
-      console.warn('连发格式修正失败，保留原回复:', err)
-      return draft
-    }
   }
 
   private static async repairExpiredScheduleAnswer(

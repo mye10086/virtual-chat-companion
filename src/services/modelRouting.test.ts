@@ -303,9 +303,9 @@ describe('model request routing', () => {
     const prompt = requestBody(fetchMock).messages[0].content
     expect(prompt).toContain('连发时平均 2 个气泡')
     expect(prompt).toContain('本轮从真实历史气泡组中抽到 2 个')
-    expect(prompt).toContain('因此输出 2 个短气泡')
-    expect(prompt).toContain('用 1 个 ||| 连接')
-    expect(prompt).toContain('即使答案像“冬至啊”一样短')
+    expect(prompt).toContain('本轮从真实历史气泡组中抽到 2 个')
+    expect(prompt).toContain('语义连贯优先于气泡数量')
+    expect(prompt).toContain('答案本身很短时可以少发')
     expect(prompt).toContain('原始聊天很少使用句号')
     expect(prompt).toContain('严格遵循！这是最重要的指令')
     expect(prompt).toContain('多用，不是偶尔')
@@ -343,12 +343,12 @@ describe('model request routing', () => {
     const prompt = requestBody(fetchMock).messages[0].content
     expect(prompt).toContain('连发时平均 3 个气泡')
     expect(prompt).toContain('本轮从真实历史气泡组中抽到 4 个')
-    expect(prompt).toContain('因此输出 4 个短气泡')
-    expect(prompt).toContain('用 3 个 ||| 连接')
-    expect(prompt).toContain('即使答案像“冬至啊”一样短')
+    expect(prompt).toContain('可作为组织回复的参考')
+    expect(prompt).toContain('不得互相矛盾')
+    expect(prompt).toContain('后续气泡只能自然补充')
   })
 
-  it('repairs a keyword-only answer into the person\'s normal three-bubble style', async () => {
+  it('does not expand a short answer just to satisfy the sampled bubble count', async () => {
     const styledPerson: DigitalPerson = {
       ...person,
       userName: '小周',
@@ -359,27 +359,21 @@ describe('model request routing', () => {
         { id: '4', senderName: '小周', content: '好', timestamp: '1970-01-01T00:00:30.000Z', isImage: false, isEmoji: false }
       ]
     }
-    vi.spyOn(Math, 'random').mockReturnValue(0.5)
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(completion('冬至啊'))
-      .mockResolvedValueOnce(completion('冬至啊|||今天冬至呢|||你吃饺子没'))
+    const fetchMock = vi.fn().mockResolvedValue(completion('刚下课'))
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(AiService.chat(styledPerson, [{
-      id: 'question', role: 'user', content: '知道今天什么日子吗', timestamp: '2026-12-22T03:00:00.000Z'
+      id: 'question', role: 'user', content: '上课呢还是上班呢', timestamp: '2026-12-22T03:00:00.000Z'
     }], aliyunConfig)).resolves.toEqual({
-      messages: [
-        { text: '冬至啊', emoji: undefined, image: undefined },
-        { text: '今天冬至呢', emoji: undefined, image: undefined },
-        { text: '你吃饺子没', emoji: undefined, image: undefined }
-      ]
+      messages: [{ text: '刚下课', emoji: undefined, image: undefined }]
     })
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    const repairBody = requestBody(fetchMock, 1)
-    expect(repairBody.messages[0].content).toContain('普通回复必须恰好 3 个气泡')
-    expect(repairBody.messages[0].content).toContain('不得编造新的事实')
-    expect(repairBody.messages[1].content).toContain('需要修正的草稿：冬至啊')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const prompt = requestBody(fetchMock).messages[0].content
+    expect(prompt).toContain('语义连贯优先于气泡数量')
+    expect(prompt).toContain('刚下课”和“正在上课摸鱼')
+    expect(prompt).toContain('不要突然加入新的活动、身体状态、行程或无关话题')
+    expect(prompt).toContain('分清“你”和“我”')
   })
 
   it('uses the same Aliyun role model for proactive chat', async () => {
