@@ -173,6 +173,27 @@ describe('model request routing', () => {
     expect(prompt).toContain('即使你在前几轮已经错误地重复过旧日期')
   })
 
+  it('grounds same-day meal answers in the current afternoon time', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 21, 15, 16))
+    const fetchMock = vi.fn().mockResolvedValue(completion('还没呢，晚上准备吃'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(AiService.chat(person, [{
+      id: 'meal-question', role: 'user', content: '冬至有没有吃饺子啊', timestamp: '2026-12-21T07:16:00.000Z'
+    }], aliyunConfig)).resolves.toEqual({
+      messages: [{ text: '还没呢，晚上准备吃', emoji: undefined, image: undefined }]
+    })
+
+    const prompt = requestBody(fetchMock).messages[0].content
+    expect(prompt).toContain('2026年12月21日 星期一 15:16')
+    expect(prompt).toContain('午饭时段通常已过，晚饭还没到')
+    expect(prompt).toContain('下午三点多被问“冬至有没有吃饺子”')
+    expect(prompt).toContain('不要凭空回答“刚煮完一锅”')
+    expect(prompt).toContain('更自然的是“还没呢，晚上准备吃”')
+    expect(prompt).toContain('以最新对话为准')
+  })
+
   it('repairs an expired schedule answer instead of repeating earlier mistakes', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 21, 15, 18))
