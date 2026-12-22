@@ -44,6 +44,15 @@ export function buildSessionContext(person: DigitalPerson, context: Conversation
   }
 }
 
+export function resetSessionMemory(person: DigitalPerson): DigitalPerson {
+  return {
+    ...person,
+    sessionSummary: undefined,
+    sessionSummaryThroughId: undefined,
+    sessionSummaryUpdatedAt: undefined
+  }
+}
+
 export class SessionMemoryService {
   static async prepare(
     person: DigitalPerson,

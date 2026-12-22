@@ -1,7 +1,8 @@
-import { DigitalPerson, ConversationMessage, AliyunConfig } from '../types'
+import { DigitalPerson, ConversationMessage, AliyunConfig, ApiConfig, ChatProvider } from '../types'
 import { RagService } from './rag'
 import { EmojiDescService } from './emojiDesc'
 import { DEFAULT_CHAT_MODEL, getAliyunEmbeddingModel } from './aliyun'
+import { DEFAULT_DEEPSEEK_CHAT_MODEL } from './deepseek'
 import { findImageByDescription } from './imageSearch'
 import { createTurnStylePlan } from './styleStats'
 import { buildSessionContext } from './sessionMemory'
@@ -49,23 +50,40 @@ function isPhotoRequest(text: string): boolean {
   return /照片|图片|发张|发一张|来一张/.test(normalized) && /看看|看下|看一下|给我|发|展示|分享/.test(normalized)
 }
 
+function resolveChatConnection(
+  aliyun: AliyunConfig | undefined,
+  deepseek: ApiConfig | undefined,
+  provider: ChatProvider = 'aliyun'
+): { url: string; apiKey: string; model: string } {
+  if (provider === 'deepseek') {
+    if (!deepseek?.apiKey?.trim()) throw new Error('未配置可用的 DeepSeek API Key，请在设置页面填写并启用')
+    const endpoint = deepseek.apiUrl?.replace(/\/+$/, '')
+    if (!endpoint) throw new Error('未配置 DeepSeek API 地址')
+    return {
+      url: `${endpoint}/chat/completions`,
+      apiKey: deepseek.apiKey.trim(),
+      model: DEFAULT_DEEPSEEK_CHAT_MODEL
+    }
+  }
+  if (!aliyun?.apiKey?.trim()) throw new Error('未配置阿里云 API Key，请在设置页面填写阿里云百炼的 Key')
+  const endpoint = aliyun.endpoint?.replace(/\/+$/, '')
+  if (!endpoint) throw new Error('未配置阿里云 Endpoint')
+  return {
+    url: `${endpoint}/chat/completions`,
+    apiKey: aliyun.apiKey.trim(),
+    model: aliyun.chatModel || DEFAULT_CHAT_MODEL
+  }
+}
+
 export class AiService {
   static async chat(
     person: DigitalPerson,
     context: ConversationMessage[],
-    config: AliyunConfig | undefined
+    config: AliyunConfig | undefined,
+    deepseekConfig?: ApiConfig,
+    provider: ChatProvider = 'aliyun'
   ): Promise<ChatResponse> {
-    if (!config?.apiKey?.trim()) {
-      throw new Error('未配置阿里云 API Key。请在设置页面填写阿里云百炼的 API Key。')
-    }
-    const apiKey = config.apiKey.trim()
-
-    let apiUrl = (config?.endpoint || '').trim()
-    if (!apiUrl) {
-      throw new Error('未配置阿里云 Endpoint。')
-    }
-    apiUrl = apiUrl.replace(/\/+$/, '')
-    const url = `${apiUrl}/chat/completions`
+    const { url, apiKey, model } = resolveChatConnection(config, deepseekConfig, provider)
 
     const textHistory = this.weightedSample(person.chatHistory, 50)
     const styleSample = textHistory
@@ -100,7 +118,7 @@ export class AiService {
 
     let ragBlock = ''
     const embeddingModel = getAliyunEmbeddingModel(config)
-    if (person.ragIndexedAt && person.ragEmbeddingModel === embeddingModel && config.apiKey) {
+    if (person.ragIndexedAt && person.ragEmbeddingModel === embeddingModel && config?.apiKey) {
       if (latestUserMessage && latestUserMessage.content.length >= 2) {
         try {
           const chunks = await RagService.retrieve(person.id, latestUserMessage.content, config, 8, person.ragEmbeddingModel)
@@ -227,7 +245,7 @@ ${imageList}
           'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify({
-          model: config.chatModel || DEFAULT_CHAT_MODEL,
+          model,
           messages,
           temperature: 0.9,
           max_tokens: 500
@@ -261,7 +279,7 @@ ${imageList}
     const data = await response.json()
     let aiContent = data.choices[0].message.content || ''
     aiContent = await this.repairExpiredScheduleAnswer(
-      latestUserMessage?.content || '', aiContent, person.name, url, apiKey, config
+      latestUserMessage?.content || '', aiContent, person.name, url, apiKey, model
     )
     const resultMessages: any[] = []
     const parts = aiContent.split('|||').flatMap((p: string) => p.split(/\n+/)).map((p: string) => p.trim()).filter((p: string) => p.length > 0)
@@ -348,7 +366,7 @@ ${imageList}
     personName: string,
     url: string,
     apiKey: string,
-    config: AliyunConfig
+    model: string
   ): Promise<string> {
     if (!isFutureScheduleQuestion(question) || !hasUnqualifiedExpiredDate(draft, new Date())) return draft
 
@@ -360,7 +378,7 @@ ${imageList}
           'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify({
-          model: config.chatModel || DEFAULT_CHAT_MODEL,
+          model,
           messages: [{
             role: 'system',
             content: `${this.timeContext()}\n你负责纠正"${personName}"聊天回答中的时间错误。原回答把一个已经过去的日期直接当成了未来安排。请保留原回答的口语语气，但必须指出旧日期已经过去；如果没有更新后的安排，就自然地说还没重新确定。不得编造新日期，不得解释你是 AI 或提到纠错过程。`
@@ -543,13 +561,11 @@ ${imageList}
   static async proactiveChat(
     person: DigitalPerson,
     recentContext: ConversationMessage[],
-    config: AliyunConfig | undefined
+    config: AliyunConfig | undefined,
+    deepseekConfig?: ApiConfig,
+    provider: ChatProvider = 'aliyun'
   ): Promise<string> {
-    if (!config?.apiKey?.trim()) throw new Error('未配置阿里云 API Key')
-    const apiKey = config.apiKey.trim()
-    const apiUrl = (config?.endpoint || '').replace(/\/+$/, '')
-    if (!apiUrl) throw new Error('未配置阿里云 Endpoint')
-    const url = `${apiUrl}/chat/completions`
+    const { url, apiKey, model } = resolveChatConnection(config, deepseekConfig, provider)
 
     const styleBlock = person.stylePersona?.trim()
       ? `\n【${person.name}的说话风格】${person.stylePersona.trim()}`
@@ -573,7 +589,7 @@ ${imageList}
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify({
-        model: config.chatModel || DEFAULT_CHAT_MODEL,
+        model,
         messages: [
           { role: 'system', content: systemPrompt },
           ...recentContext.slice(-10).map(m => ({

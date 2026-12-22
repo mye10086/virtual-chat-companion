@@ -19,6 +19,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
   const [showDsHelp, setShowDsHelp] = useState(false)
   const [showAliyunHelp, setShowAliyunHelp] = useState(false)
   const [aliyunConfig, setAliyunConfig] = useState<AliyunConfig>(settings.aliyunConfig || getDefaultAliyunConfig())
+  const [chatProvider, setChatProvider] = useState<'aliyun' | 'deepseek'>(settings.chatProvider || 'aliyun')
 
   const handleAddConfig = () => {
     const newConfig: ApiConfig = {
@@ -44,7 +45,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
   }
 
   const handleSave = () => {
-    onSave({ ...settings, apiConfigs, userAvatarPath, aliyunConfig })
+    onSave({ ...settings, apiConfigs, userAvatarPath, aliyunConfig, chatProvider })
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
@@ -69,10 +70,27 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
     <div className="settings-page">
       <div className="page-header">
         <h2>设置</h2>
-        <p>阿里云负责角色聊天与记忆检索，DeepSeek 负责档案分析和图片识别</p>
+        <p>角色聊天可选 Qwen 或 DeepSeek；阿里云负责记忆检索，DeepSeek 负责档案分析和图片识别</p>
       </div>
 
       <div className="settings-content">
+        <div className="api-config-card" style={{ borderColor: '#07c160', borderWidth: 2 }}>
+          <div className="api-config-body">
+            <div className="form-group">
+              <label>角色聊天服务</label>
+              <select
+                value={chatProvider}
+                onChange={e => setChatProvider(e.target.value as 'aliyun' | 'deepseek')}
+                style={{ width: '100%', padding: '10px 12px', border: '1px solid #ddd', borderRadius: 6, background: '#fff' }}
+              >
+                <option value="aliyun">Qwen（使用下方阿里云模型设置）</option>
+                <option value="deepseek">DeepSeek（deepseek-chat，初版聊天模型）</option>
+              </select>
+              <span className="form-hint">只切换实时聊天和主动聊天；记忆检索仍使用阿里云，档案分析和图片识别仍使用 DeepSeek。</span>
+            </div>
+          </div>
+        </div>
+
         <div className="avatar-upload-card">
           <h3>我的头像</h3>
           <div className="avatar-upload-area" onClick={handleSelectAvatar}>
@@ -206,7 +224,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
               >
                 ?
               </button>
-              <span style={{ fontSize: 12, color: '#999' }}>用于角色聊天 + RAG 向量检索</span>
+              <span style={{ fontSize: 12, color: '#999' }}>{chatProvider === 'aliyun' ? '用于角色聊天 + RAG 向量检索' : '用于 RAG 向量检索'}</span>
             </div>
           </div>
           <div className="api-config-body">
@@ -284,12 +302,12 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
               <line x1="12" y1="9" x2="12" y2="13" />
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
-            <span>未启用任何 DeepSeek 分析接口，档案分析和图片识别将不可用</span>
+            <span>未启用任何 DeepSeek 接口，档案分析和图片识别将不可用{chatProvider === 'deepseek' ? '，角色聊天也不可用' : ''}</span>
           </div>
         )}
         {!aliyunConfig.apiKey.trim() && (
           <div className="warning-banner">
-            <span>未填写阿里云 API Key，实时聊天、主动聊天和记忆检索将不可用</span>
+            <span>未填写阿里云 API Key，记忆检索将不可用{chatProvider === 'aliyun' ? '，实时聊天和主动聊天也不可用' : ''}</span>
           </div>
         )}
         {activeConfigs.length > 1 && (

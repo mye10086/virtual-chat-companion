@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ConversationMessage } from '../types'
-import { appendToConversation } from './conversation'
+import { appendToConversation, resetConversation } from './conversation'
 
 function message(id: string, role: ConversationMessage['role'] = 'user'): ConversationMessage {
   return { id, role, content: id, timestamp: new Date(0).toISOString() }
@@ -38,5 +38,16 @@ describe('appendToConversation', () => {
     expect(conversations['person-a'].map(m => m.id)).toEqual([
       'user-1', 'proactive', 'ai-1'
     ])
+  })
+
+  it('resets only the selected person conversation', () => {
+    let conversations: Record<string, ConversationMessage[]> = {}
+    conversations = appendToConversation(conversations, 'person-a', [message('user-a')])
+    conversations = appendToConversation(conversations, 'person-b', [message('user-b')])
+
+    const reset = resetConversation(conversations, 'person-a')
+    expect(reset['person-a']).toEqual([])
+    expect(reset['person-b'].map(message => message.id)).toEqual(['user-b'])
+    expect(conversations['person-a']).toHaveLength(1)
   })
 })

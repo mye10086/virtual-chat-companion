@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AliyunConfig, ConversationMessage, DigitalPerson } from '../types'
-import { buildSessionContext, SessionMemoryService } from './sessionMemory'
+import { buildSessionContext, resetSessionMemory, SessionMemoryService } from './sessionMemory'
 
 const config: AliyunConfig = {
   apiKey: 'synthetic-aliyun-key',
@@ -83,6 +83,23 @@ describe('current session memory', () => {
     }, messages(8))
     expect(session.summary).toBe('')
     expect(session.recentContext).toHaveLength(8)
+  })
+
+  it('clears only rolling session fields when starting a new topic', () => {
+    const learnedPerson: DigitalPerson = {
+      ...person,
+      userPersona: '用户健身三年',
+      sessionSummary: '旧会话摘要',
+      sessionSummaryThroughId: 'm20',
+      sessionSummaryUpdatedAt: '2026-12-22T04:00:00.000Z'
+    }
+    const reset = resetSessionMemory(learnedPerson)
+
+    expect(reset.userPersona).toBe('用户健身三年')
+    expect(reset.sessionSummary).toBeUndefined()
+    expect(reset.sessionSummaryThroughId).toBeUndefined()
+    expect(reset.sessionSummaryUpdatedAt).toBeUndefined()
+    expect(learnedPerson.sessionSummary).toBe('旧会话摘要')
   })
 
   it('falls back to original context when summary generation fails', async () => {

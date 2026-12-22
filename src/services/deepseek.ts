@@ -1,6 +1,7 @@
 import { ApiConfig } from '../types'
 
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash'
+export const DEFAULT_DEEPSEEK_CHAT_MODEL = 'deepseek-chat'
 export type DeepSeekThinkingMode = 'enabled' | 'disabled'
 
 export function isOfficialDeepSeekConfig(config: ApiConfig): boolean {

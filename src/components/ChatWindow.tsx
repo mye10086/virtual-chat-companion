@@ -34,6 +34,7 @@ interface ChatWindowProps {
   activeApiConfig?: ApiConfig
   aliyunConfig?: AliyunConfig
   onUpdatePerson: (person: DigitalPerson) => void
+  onNewTopic: () => void
   onProactiveChat?: () => void
 }
 
@@ -48,7 +49,7 @@ const REGENERATING_LABELS: Partial<Record<ProfileTab, string>> = {
   image: '正在识别图片...'
 }
 
-export default function ChatWindow({ activePerson, conversation, onSendMessage, emojis, isAiTyping, userAvatarPath, activeApiConfig, aliyunConfig, onUpdatePerson, onProactiveChat }: ChatWindowProps) {
+export default function ChatWindow({ activePerson, conversation, onSendMessage, emojis, isAiTyping, userAvatarPath, activeApiConfig, aliyunConfig, onUpdatePerson, onNewTopic, onProactiveChat }: ChatWindowProps) {
   const [input, setInput] = useState('')
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [emojiPanelTab, setEmojiPanelTab] = useState<'wechat' | 'custom'>('wechat')
@@ -617,6 +618,14 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
           <option value="normal">正常 (5-10分)</option>
           <option value="quiet">安静 (10-15分)</option>
         </select>
+        <button
+          onClick={onNewTopic}
+          title="清空当前会话上下文，可选择先增量更新当前数字人"
+          style={{
+            padding: '5px 10px', border: '1px solid #ddd', borderRadius: 4,
+            background: '#fff', color: '#666', cursor: 'pointer', fontSize: 12, marginRight: 8
+          }}
+        >＋ 新话题</button>
         {onProactiveChat && (
           <button
             onClick={onProactiveChat}

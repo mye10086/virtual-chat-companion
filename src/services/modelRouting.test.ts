@@ -81,6 +81,21 @@ describe('model request routing', () => {
     expect(requestBody(fetchMock).model).toBe('qwen-plus-latest')
   })
 
+  it('uses deepseek-chat for realtime and proactive chat when DeepSeek is selected', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(completion('收到'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await AiService.chat(person, [], aliyunConfig, deepSeekConfig, 'deepseek')
+    await AiService.proactiveChat(person, [], aliyunConfig, deepSeekConfig, 'deepseek')
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (let call = 0; call < 2; call += 1) {
+      expect(fetchMock.mock.calls[call][0]).toBe('https://api.deepseek.com/chat/completions')
+      expect(fetchMock.mock.calls[call][1].headers.Authorization).toBe('Bearer synthetic-deepseek-key')
+      expect(requestBody(fetchMock, call).model).toBe('deepseek-chat')
+    }
+  })
+
   it('keeps a user first-person fitness fact in the immediate conversation', async () => {
     const context: ConversationMessage[] = [
       { id: 'fact', role: 'user', content: '我健身三年了', timestamp: '2026-12-22T04:00:00.000Z' },

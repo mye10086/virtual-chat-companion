@@ -6,8 +6,8 @@ import SettingsPage from './components/SettingsPage'
 import ImportPage from './components/ImportPage'
 import { StorageService, waitForPendingWrites } from './services/storage'
 import { KeyedSerialQueue } from './services/keyedSerialQueue'
-import { appendToConversation } from './services/conversation'
-import { SessionMemoryService } from './services/sessionMemory'
+import { appendToConversation, resetConversation } from './services/conversation'
+import { resetSessionMemory, SessionMemoryService } from './services/sessionMemory'
 import { AutomaticUserMemoryService } from './services/automaticUserMemory'
 
 type Page = 'chat' | 'settings' | 'import'
@@ -24,6 +24,10 @@ function App() {
   const [closeDialogLoading, setCloseDialogLoading] = useState(false)
   const [closeDialogProgress, setCloseDialogProgress] = useState('')
   const [closeDialogError, setCloseDialogError] = useState('')
+  const [newTopicPersonId, setNewTopicPersonId] = useState<string | null>(null)
+  const [newTopicLoading, setNewTopicLoading] = useState(false)
+  const [newTopicProgress, setNewTopicProgress] = useState('')
+  const [newTopicError, setNewTopicError] = useState('')
   const [isImporting, setIsImporting] = useState(false)
 
   const conversationsRef = useRef<Record<string, ConversationMessage[]>>({})
@@ -35,6 +39,7 @@ function App() {
   const personGenerationsRef = useRef<Record<string, number>>({})
   const storageChainsRef = useRef(new Map<string, Promise<void>>())
   const proactivePendingRef = useRef(new Set<string>())
+  const newTopicPendingRef = useRef(false)
   const proactiveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const messageQueueRef = useRef<KeyedSerialQueue | null>(null)
 
@@ -70,6 +75,7 @@ function App() {
   }, [enqueueStorageOperation])
 
   const activePerson = digitalPersons.find(p => p.id === activePersonId) || null
+  const newTopicPerson = digitalPersons.find(p => p.id === newTopicPersonId) || null
   const activeConversation = activePersonId ? conversations[activePersonId] || [] : []
   const isAiTyping = activePersonId ? Boolean(typingPersons[activePersonId]) : false
 
@@ -83,8 +89,12 @@ function App() {
 
   const requestProactiveChat = useCallback((personId: string, automatic = false) => {
     const queue = messageQueueRef.current!
-    const aliyunConfig = settingsRef.current.aliyunConfig
-    if (!aliyunConfig?.apiKey.trim() || proactivePendingRef.current.has(personId)) return
+    const currentSettings = settingsRef.current
+    const provider = currentSettings.chatProvider || 'aliyun'
+    const hasChatKey = provider === 'deepseek'
+      ? currentSettings.apiConfigs.some(c => c.isActive && c.apiKey.trim())
+      : Boolean(currentSettings.aliyunConfig?.apiKey.trim())
+    if (!hasChatKey || proactivePendingRef.current.has(personId) || newTopicPendingRef.current) return
 
     if (automatic) {
       const hasPendingReply = (userVersionsRef.current[personId] || 0) !== (handledVersionsRef.current[personId] || 0)
@@ -97,8 +107,11 @@ function App() {
     void queue.enqueue(personId, async () => {
       if ((personGenerationsRef.current[personId] || 0) !== generation) return
       const person = digitalPersonsRef.current.find(p => p.id === personId)
-      const currentConfig = settingsRef.current.aliyunConfig
-      if (!person || !currentConfig?.apiKey.trim()) return
+      const latestSettings = settingsRef.current
+      const latestProvider = latestSettings.chatProvider || 'aliyun'
+      const currentConfig = latestSettings.aliyunConfig
+      const deepseekConfig = latestSettings.apiConfigs.find(c => c.isActive && c.apiKey.trim())
+      if (!person) return
 
       const startingUserVersion = userVersionsRef.current[personId] || 0
       try {
@@ -106,7 +119,9 @@ function App() {
         const text = await AiService.proactiveChat(
           person,
           conversationsRef.current[personId] || [],
-          currentConfig
+          currentConfig,
+          deepseekConfig,
+          latestProvider
         )
         if ((personGenerationsRef.current[personId] || 0) !== generation) return
         // A new user message takes priority over a proactive reply based on older context.
@@ -236,6 +251,70 @@ function App() {
     setShowCloseDialog(false)
   }
 
+  const handleRequestNewTopic = () => {
+    if (!activePersonId) return
+    setNewTopicError('')
+    setNewTopicProgress('')
+    setNewTopicPersonId(activePersonId)
+  }
+
+  const handleStartNewTopic = async (updateMemory: boolean) => {
+    const personId = newTopicPersonId
+    const person = digitalPersonsRef.current.find(item => item.id === personId)
+    if (!personId || !person) return
+
+    setNewTopicLoading(true)
+    setNewTopicError('')
+    newTopicPendingRef.current = true
+    const timer = sendTimersRef.current[personId]
+    if (timer) clearTimeout(timer)
+    delete sendTimersRef.current[personId]
+    personGenerationsRef.current[personId] = (personGenerationsRef.current[personId] || 0) + 1
+    proactivePendingRef.current.delete(personId)
+
+    try {
+      let learnedPerson = person
+      if (updateMemory) {
+        const analysisConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
+        if (!analysisConfig) throw new Error('未配置可用的 DeepSeek API Key，无法增量更新')
+        setNewTopicProgress(`正在增量更新 ${person.name} 的「关于你」…`)
+        learnedPerson = await AutomaticUserMemoryService.prepare(
+          person,
+          conversationsRef.current[personId] || [],
+          analysisConfig,
+          { force: true, throwOnError: true }
+        )
+      }
+
+      setNewTopicProgress('正在开启新话题…')
+      const resetPerson = resetSessionMemory(learnedPerson)
+      const updatedPersons = digitalPersonsRef.current.map(item => item.id === personId ? resetPerson : item)
+      digitalPersonsRef.current = updatedPersons
+      setDigitalPersons(updatedPersons)
+      conversationsRef.current = resetConversation(conversationsRef.current, personId)
+      setConversations(conversationsRef.current)
+      userVersionsRef.current[personId] = 0
+      handledVersionsRef.current[personId] = 0
+      setTypingPersons(previous => {
+        const next = { ...previous }
+        delete next[personId]
+        return next
+      })
+
+      await StorageService.saveDigitalPersons(updatedPersons)
+      await enqueueStorageOperation(personId, () => StorageService.saveConversation(personId, []))
+      setNewTopicPersonId(null)
+      setNewTopicProgress('')
+    } catch (error) {
+      console.error('开启新话题失败:', error)
+      setNewTopicProgress('')
+      setNewTopicError(error instanceof Error ? error.message : '未知错误')
+    } finally {
+      newTopicPendingRef.current = false
+      setNewTopicLoading(false)
+    }
+  }
+
   const loadData = async () => {
     try {
       const persons = await StorageService.loadDigitalPersons()
@@ -339,14 +418,22 @@ function App() {
       const currentConv = conversationsRef.current[personId] || []
 
       try {
-        const aliyunConfig = settingsRef.current.aliyunConfig
-        if (!aliyunConfig?.apiKey.trim()) {
+        const currentSettings = settingsRef.current
+        const aliyunConfig = currentSettings.aliyunConfig
+        const provider = currentSettings.chatProvider || 'aliyun'
+        const analysisConfig = currentSettings.apiConfigs.find(c => c.isActive && c.apiKey.trim())
+        if (provider === 'deepseek' && !analysisConfig) {
+          throw new Error('未配置 DeepSeek API Key，请在设置页面填写并启用')
+        }
+        if (provider === 'aliyun' && !aliyunConfig?.apiKey.trim()) {
           throw new Error('未配置阿里云 API Key，请在设置页面填写阿里云百炼的 Key')
         }
 
-        const analysisConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
+        const sessionPromise = aliyunConfig?.apiKey.trim()
+          ? SessionMemoryService.prepare(person, currentConv, aliyunConfig)
+          : Promise.resolve(person)
         const [sessionPerson, learnedPerson] = await Promise.all([
-          SessionMemoryService.prepare(person, currentConv, aliyunConfig),
+          sessionPromise,
           AutomaticUserMemoryService.prepare(person, currentConv, analysisConfig)
         ])
         let personForChat = person
@@ -390,7 +477,7 @@ function App() {
         }
 
         const { AiService } = await import('./services/ai')
-        const reply = await AiService.chat(personForChat, currentConv, aliyunConfig)
+        const reply = await AiService.chat(personForChat, currentConv, aliyunConfig, analysisConfig, provider)
         if ((personGenerationsRef.current[personId] || 0) !== generation) return
 
         const aiMsgs: ConversationMessage[] = reply.messages.flatMap(bubble => {
@@ -511,6 +598,7 @@ function App() {
             activeApiConfig={activeApiConfig}
             aliyunConfig={settings.aliyunConfig}
             onUpdatePerson={handleUpdatePerson}
+            onNewTopic={handleRequestNewTopic}
             onProactiveChat={activePerson?.activeMode && activePerson.activeMode !== 'off' ? () => {
               if (activePersonId) requestProactiveChat(activePersonId)
             } : undefined}
@@ -530,6 +618,69 @@ function App() {
           />
         )}
       </main>
+
+      {newTopicPerson && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
+          zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div style={{
+            background: '#fff', borderRadius: 12, padding: 28, width: 450, maxWidth: '90vw',
+            boxShadow: '0 8px 40px rgba(0,0,0,0.2)'
+          }}>
+            <h3 style={{ marginTop: 0 }}>与 {newTopicPerson.name} 开启新话题</h3>
+            <div style={{ fontSize: 14, color: '#666', lineHeight: 1.7 }}>
+              <p>是否先将本次对话增量更新到当前数字人的「关于你」？</p>
+              <p style={{ fontSize: 12, color: '#999' }}>
+                只更新 {newTopicPerson.name}，不会影响其他数字人。开启后会清空当前会话及滚动摘要，原始微信聊天记录和既有档案都会保留。
+              </p>
+              {(conversations[newTopicPerson.id] || []).length === 0 && (
+                <p style={{ fontSize: 12, color: '#999' }}>当前还没有对话，可以直接开启。</p>
+              )}
+              {!newTopicPerson.userName && (
+                <p style={{ fontSize: 12, color: '#d46b08' }}>未设置你的聊天昵称，暂时无法增量更新「关于你」。</p>
+              )}
+            </div>
+            {newTopicProgress && (
+              <div role="status" aria-live="polite" style={{
+                marginTop: 16, padding: '12px 14px', borderRadius: 8,
+                background: '#f0f9ff', border: '1px solid #bae6fd', color: '#0369a1', fontSize: 13
+              }}>{newTopicProgress}</div>
+            )}
+            {newTopicError && (
+              <div role="alert" style={{
+                marginTop: 16, padding: '12px 14px', borderRadius: 8,
+                background: '#fff2f0', border: '1px solid #ffccc7', color: '#cf1322', fontSize: 13
+              }}>开启失败：{newTopicError}。原对话仍保留，可重试或直接开启。</div>
+            )}
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 22 }}>
+              <button
+                onClick={() => {
+                  if (newTopicLoading) return
+                  setNewTopicPersonId(null)
+                  setNewTopicError('')
+                  setNewTopicProgress('')
+                }}
+                disabled={newTopicLoading}
+                style={{ padding: '8px 16px', border: '1px solid #ddd', background: '#fff', borderRadius: 6, cursor: 'pointer' }}
+              >取消</button>
+              <button
+                onClick={() => handleStartNewTopic(false)}
+                disabled={newTopicLoading}
+                style={{ padding: '8px 16px', border: '1px solid #ddd', background: '#fff', borderRadius: 6, cursor: 'pointer' }}
+              >直接开启</button>
+              <button
+                onClick={() => handleStartNewTopic(true)}
+                disabled={newTopicLoading || !newTopicPerson.userName || (conversations[newTopicPerson.id] || []).length === 0 || !settings.apiConfigs.some(c => c.isActive && c.apiKey.trim())}
+                style={{
+                  padding: '8px 16px', border: 'none', borderRadius: 6, color: '#fff', cursor: 'pointer',
+                  background: newTopicLoading || !newTopicPerson.userName || !settings.apiConfigs.some(c => c.isActive && c.apiKey.trim()) ? '#ccc' : '#07c160'
+                }}
+              >{newTopicLoading ? '处理中…' : '更新并开启'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showCloseDialog && (
         <div style={{

@@ -151,6 +151,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     }
   ],
   activeDigitalPersonId: null,
+  chatProvider: 'aliyun',
   aliyunConfig: getDefaultAliyunConfig()
 }
 
@@ -188,7 +189,12 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
       : savedEmbeddingModel
   }
 
-  return { ...settings, apiConfigs, aliyunConfig }
+  return {
+    ...settings,
+    apiConfigs,
+    aliyunConfig,
+    chatProvider: settings.chatProvider === 'deepseek' ? 'deepseek' : 'aliyun'
+  }
 }
 
 export class StorageService {

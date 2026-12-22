@@ -63,6 +63,12 @@ describe('normalizeSettings', () => {
     expect(settings.apiConfigs[0].model).toBe('deepseek-chat')
   })
 
+  it('defaults existing installs to Qwen and preserves an explicit DeepSeek choice', () => {
+    const settings: AppSettings = { activeDigitalPersonId: null, apiConfigs: [] }
+    expect(normalizeSettings(settings).chatProvider).toBe('aliyun')
+    expect(normalizeSettings({ ...settings, chatProvider: 'deepseek' }).chatProvider).toBe('deepseek')
+  })
+
   it('migrates the character chat model while preserving a custom model', () => {
     const settings: AppSettings = {
       activeDigitalPersonId: null,

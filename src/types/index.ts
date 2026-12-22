@@ -122,9 +122,12 @@ export interface AliyunConfig {
   embeddingModel: string
 }
 
+export type ChatProvider = 'aliyun' | 'deepseek'
+
 export interface AppSettings {
   apiConfigs: ApiConfig[]
   activeDigitalPersonId: string | null
+  chatProvider?: ChatProvider
   userAvatarPath?: string
   aliyunConfig?: AliyunConfig
 }
