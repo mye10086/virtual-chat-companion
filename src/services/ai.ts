@@ -164,7 +164,7 @@ export class AiService {
       : `\n\n【风格提示】请根据上方聊天样本学习此人的说话风格，不要按 AI 助手的默认习惯回复。`
 
     const bubbleInstruction = turnStylePlan.bubbleCount > 1
-      ? `本轮必须输出 ${turnStylePlan.bubbleCount} 个短气泡，用 ${turnStylePlan.bubbleCount - 1} 个 ||| 连接。每个气泡是一句自然短话，不要把同一句话机械按标点切开。`
+      ? `本轮必须输出 ${turnStylePlan.bubbleCount} 个短气泡，用 ${turnStylePlan.bubbleCount - 1} 个 ||| 连接。每个气泡是一句自然短话，不要把同一句话机械按标点切开。${turnStylePlan.bubbleCount >= 3 ? '本轮目标是 3 个及以上，不得自行缩减成 1～2 个；可以让每个气泡分别承载反应、补充或追问。' : ''}`
       : '本轮只输出 1 个气泡，不使用 |||，也不要用换行拆成多条。'
     const lengthInstruction = turnStylePlan.hasStyleData && turnStylePlan.avgLength > 0
       ? `原始消息平均约 ${turnStylePlan.avgLength} 字。本轮以短句为主，通常每泡 2～15 字；表达需要时可以稍长，不要硬凑字数。`

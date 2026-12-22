@@ -303,6 +303,41 @@ describe('model request routing', () => {
     expect(prompt).toContain('不是每轮都要完成的指标')
   })
 
+  it('requests and preserves a four-bubble reply when a longer real burst is selected', async () => {
+    const styledPerson: DigitalPerson = {
+      ...person,
+      userName: '小周',
+      chatHistory: [
+        { id: '1', senderName: '小林', content: '哈哈', timestamp: '1970-01-01T00:00:00.000Z', isImage: false, isEmoji: false },
+        { id: '2', senderName: '小林', content: '笑死', timestamp: '1970-01-01T00:00:10.000Z', isImage: false, isEmoji: false },
+        { id: '3', senderName: '小周', content: '然后呢', timestamp: '1970-01-01T00:00:20.000Z', isImage: false, isEmoji: false },
+        { id: '4', senderName: '小林', content: '我看看', timestamp: '1970-01-01T00:00:30.000Z', isImage: false, isEmoji: false },
+        { id: '5', senderName: '小林', content: '等等', timestamp: '1970-01-01T00:00:40.000Z', isImage: false, isEmoji: false },
+        { id: '6', senderName: '小林', content: '马上来', timestamp: '1970-01-01T00:00:50.000Z', isImage: false, isEmoji: false },
+        { id: '7', senderName: '小林', content: '别急', timestamp: '1970-01-01T00:01:00.000Z', isImage: false, isEmoji: false }
+      ]
+    }
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const fetchMock = vi.fn().mockResolvedValue(completion('哈哈|||我看看|||马上来|||别急'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(AiService.chat(styledPerson, [{
+      id: 'question', role: 'user', content: '给我讲讲', timestamp: '2026-12-22T03:00:00.000Z'
+    }], aliyunConfig)).resolves.toEqual({
+      messages: [
+        { text: '哈哈', emoji: undefined, image: undefined },
+        { text: '我看看', emoji: undefined, image: undefined },
+        { text: '马上来', emoji: undefined, image: undefined },
+        { text: '别急', emoji: undefined, image: undefined }
+      ]
+    })
+
+    const prompt = requestBody(fetchMock).messages[0].content
+    expect(prompt).toContain('本轮必须输出 4 个短气泡')
+    expect(prompt).toContain('用 3 个 ||| 连接')
+    expect(prompt).toContain('不得自行缩减成 1～2 个')
+  })
+
   it('uses the same Aliyun role model for proactive chat', async () => {
     const fetchMock = vi.fn().mockResolvedValue(completion('刚看到一家新店'))
     vi.stubGlobal('fetch', fetchMock)

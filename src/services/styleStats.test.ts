@@ -51,4 +51,26 @@ describe('raw conversation style statistics', () => {
     const plan = createTurnStylePlan(history, '小林', '小周', '在吗', () => 0)
     expect(plan.bubbleCount).toBe(1)
   })
+
+  it('gives real three-plus bubble bursts a chance alongside two-bubble replies', () => {
+    const variedHistory = [
+      message('1', '小林', '哈哈', 0),
+      message('2', '小林', '笑死', 10),
+      message('3', '小周', '然后呢', 20),
+      message('4', '小林', '我看看', 30),
+      message('5', '小林', '等等', 40),
+      message('6', '小林', '马上来', 50),
+      message('7', '小林', '别急', 60),
+      message('8', '小周', '好', 70),
+      message('9', '小林', '来了', 80)
+    ]
+
+    const extendedValues = [0, 0, 0.99]
+    const extended = createTurnStylePlan(variedHistory, '小林', '小周', '给我讲讲', () => extendedValues.shift() ?? 0)
+    expect(extended.bubbleCount).toBe(4)
+
+    const shortValues = [0, 0.99, 0]
+    const short = createTurnStylePlan(variedHistory, '小林', '小周', '给我讲讲', () => shortValues.shift() ?? 0)
+    expect(short.bubbleCount).toBe(2)
+  })
 })

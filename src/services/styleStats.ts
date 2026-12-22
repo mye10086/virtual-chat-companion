@@ -268,7 +268,12 @@ export function createTurnStylePlan(
   let bubbleCount = 1
 
   if (lengths.length > 0 && multiBubbleGroups.length > 0 && random() < stats.bursts.burstRatio) {
-    const selected = multiBubbleGroups[Math.floor(random() * multiBubbleGroups.length)]
+    const extendedBurstGroups = multiBubbleGroups.filter(length => length >= 3)
+    // 大量两句组会把真正的长连发淹没；保留原始分布，同时给三句以上的真实样本一半抽样机会。
+    const candidates = extendedBurstGroups.length > 0 && random() < 0.5
+      ? extendedBurstGroups
+      : multiBubbleGroups
+    const selected = candidates[Math.floor(random() * candidates.length)]
     bubbleCount = Math.min(selected, 6)
   }
 
