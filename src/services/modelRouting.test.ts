@@ -271,7 +271,7 @@ describe('model request routing', () => {
     expect(prompt).not.toContain('尚未同步的旧小传')
   })
 
-  it('avoids a third consecutive single-bubble reply and removes uncharacteristic trailing periods', async () => {
+  it('defaults ordinary replies to the real burst habit and removes uncharacteristic trailing periods', async () => {
     const styledPerson: DigitalPerson = {
       ...person,
       userName: '小周',
@@ -283,7 +283,6 @@ describe('model request routing', () => {
       ],
       stylePersona: '【气泡习惯】有连发短句\n【标点习惯】句号很少'
     }
-    vi.spyOn(Math, 'random').mockReturnValue(0.99)
     const fetchMock = vi.fn().mockResolvedValue(completion('我看看。|||马上来。'))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -301,13 +300,15 @@ describe('model request routing', () => {
     })
 
     const prompt = requestBody(fetchMock).messages[0].content
-    expect(prompt).toContain('本轮必须输出 2 个短气泡')
-    expect(prompt).toContain('用 1 个 ||| 连接')
+    expect(prompt).toContain('普通聊天默认输出约 2 个短气泡')
+    expect(prompt).toContain('通常在 2～3 个之间')
+    expect(prompt).toContain('不要默认只回一句')
     expect(prompt).toContain('原始聊天很少使用句号')
-    expect(prompt).toContain('不是每轮都要完成的指标')
+    expect(prompt).toContain('严格遵循！这是最重要的指令')
+    expect(prompt).toContain('多用，不是偶尔')
   })
 
-  it('requests and preserves a four-bubble reply when a longer real burst is selected', async () => {
+  it('allows and preserves a four-bubble reply within the real burst range', async () => {
     const styledPerson: DigitalPerson = {
       ...person,
       userName: '小周',
@@ -321,7 +322,6 @@ describe('model request routing', () => {
         { id: '7', senderName: '小林', content: '别急', timestamp: '1970-01-01T00:01:00.000Z', isImage: false, isEmoji: false }
       ]
     }
-    vi.spyOn(Math, 'random').mockReturnValue(0)
     const fetchMock = vi.fn().mockResolvedValue(completion('哈哈|||我看看|||马上来|||别急'))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -337,9 +337,9 @@ describe('model request routing', () => {
     })
 
     const prompt = requestBody(fetchMock).messages[0].content
-    expect(prompt).toContain('本轮必须输出 4 个短气泡')
-    expect(prompt).toContain('用 3 个 ||| 连接')
-    expect(prompt).toContain('不得自行缩减成 1～2 个')
+    expect(prompt).toContain('普通聊天默认输出约 3 个短气泡')
+    expect(prompt).toContain('通常在 2～4 个之间')
+    expect(prompt).not.toContain('本轮必须输出')
   })
 
   it('uses the same Aliyun role model for proactive chat', async () => {

@@ -248,7 +248,10 @@ export function computeStyleStats(history: ChatMessage[], personName: string, us
 
 export interface TurnStylePlan {
   hasStyleData: boolean
-  bubbleCount: number
+  typicalBubbleCount: number
+  minBubbleCount: number
+  maxBubbleCount: number
+  forceSingleBubble: boolean
   avgLength: number
   burstRatio: number
   periodPerThousand: number
@@ -259,35 +262,22 @@ export function createTurnStylePlan(
   history: ChatMessage[],
   personName: string,
   userName: string | undefined,
-  latestUserText: string,
-  random: () => number = Math.random,
-  trailingSingleBubbleTurns = 0
+  latestUserText: string
 ): TurnStylePlan {
   const stats = computeStyleStats(history, personName, userName)
-  const lengths = stats.bursts.bubbleLengths
-  const multiBubbleGroups = lengths.filter(length => length >= 2)
-  let bubbleCount = 1
-  const shouldBurst = multiBubbleGroups.length > 0 && (
-    trailingSingleBubbleTurns >= 2 || random() < stats.bursts.burstRatio
-  )
-
-  if (lengths.length > 0 && shouldBurst) {
-    const extendedBurstGroups = multiBubbleGroups.filter(length => length >= 3)
-    // 大量两句组会把真正的长连发淹没；保留原始分布，同时给三句以上的真实样本一半抽样机会。
-    const candidates = extendedBurstGroups.length > 0 && random() < 0.5
-      ? extendedBurstGroups
-      : multiBubbleGroups
-    const selected = candidates[Math.floor(random() * candidates.length)]
-    bubbleCount = Math.min(selected, 6)
-  }
-
-  if (/^\s*(在吗|在么|在|你好|您好|哈喽|hello|hi|嗯|哦|好|好的)[!！?？~～\s]*$/i.test(latestUserText)) {
-    bubbleCount = 1
-  }
+  const hasMultiBubbleSamples = stats.bursts.bubbleLengths.some(length => length >= 2)
+  const forceSingleBubble = /^\s*(在吗|在么|在|你好|您好|哈喽|hello|hi|嗯|哦|好|好的)[!！?？~～\s]*$/i.test(latestUserText)
+  const favorsBursts = hasMultiBubbleSamples && stats.bursts.burstRatio >= 0.35
+  const typicalBubbleCount = favorsBursts
+    ? Math.max(2, Math.min(6, Math.round(stats.bursts.avgBubblesPerBurst)))
+    : 1
 
   return {
     hasStyleData: stats.textMessages > 0,
-    bubbleCount,
+    typicalBubbleCount,
+    minBubbleCount: favorsBursts ? Math.max(2, typicalBubbleCount - 1) : 1,
+    maxBubbleCount: favorsBursts ? Math.min(6, typicalBubbleCount + 1) : 1,
+    forceSingleBubble,
     avgLength: stats.lengthDistribution.avg,
     burstRatio: stats.bursts.burstRatio,
     periodPerThousand: stats.punctuation['句号'] || 0,

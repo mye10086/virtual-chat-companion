@@ -50,28 +50,6 @@ function isPhotoRequest(text: string): boolean {
   return /照片|图片|发张|发一张|来一张/.test(normalized) && /看看|看下|看一下|给我|发|展示|分享/.test(normalized)
 }
 
-function countTrailingSingleBubbleTurns(context: ConversationMessage[]): number {
-  const turnBubbleCounts: number[] = []
-  let currentBubbleCount = 0
-
-  for (const message of context) {
-    if (message.role === 'user') {
-      if (currentBubbleCount > 0) turnBubbleCounts.push(currentBubbleCount)
-      currentBubbleCount = 0
-    } else if (!message.isEmoji && !message.isImage && message.content.trim()) {
-      currentBubbleCount += 1
-    }
-  }
-  if (currentBubbleCount > 0) turnBubbleCounts.push(currentBubbleCount)
-
-  let trailingSingles = 0
-  for (let index = turnBubbleCounts.length - 1; index >= 0; index -= 1) {
-    if (turnBubbleCounts[index] !== 1) break
-    trailingSingles += 1
-  }
-  return trailingSingles
-}
-
 function resolveChatConnection(
   aliyun: AliyunConfig | undefined,
   deepseek: ApiConfig | undefined,
@@ -135,12 +113,7 @@ export class AiService {
       return selected?.path
     }
     const turnStylePlan = createTurnStylePlan(
-      person.chatHistory,
-      person.name,
-      person.userName,
-      latestUserMessage?.content || '',
-      Math.random,
-      countTrailingSingleBubbleTurns(recentContext)
+      person.chatHistory, person.name, person.userName, latestUserMessage?.content || ''
     )
 
     let ragBlock = ''
@@ -187,12 +160,16 @@ export class AiService {
       : (person.userName ? `\n\n【你（${person.name}）正在和"${person.userName}"聊天】回复时把对方当成 ${person.userName}。` : '')
 
     const styleBlock = (person.stylePersona && person.stylePersona.trim())
-      ? `\n\n【${person.name}的说话风格档案 - 描述整体习惯，不是每轮都要完成的指标】\n${person.stylePersona.trim()}`
+      ? `\n\n【${person.name}的说话风格档案 - 严格遵循！这是最重要的指令】\n${person.stylePersona.trim()}`
       : `\n\n【风格提示】请根据上方聊天样本学习此人的说话风格，不要按 AI 助手的默认习惯回复。`
 
-    const bubbleInstruction = turnStylePlan.bubbleCount > 1
-      ? `本轮必须输出 ${turnStylePlan.bubbleCount} 个短气泡，用 ${turnStylePlan.bubbleCount - 1} 个 ||| 连接。每个气泡是一句自然短话，不要把同一句话机械按标点切开。${turnStylePlan.bubbleCount >= 3 ? '本轮目标是 3 个及以上，不得自行缩减成 1～2 个；可以让每个气泡分别承载反应、补充或追问。' : ''}`
-      : '本轮只输出 1 个气泡，不使用 |||，也不要用换行拆成多条。'
+    const bubbleInstruction = turnStylePlan.forceSingleBubble
+      ? '对方只是简单打招呼或应答，本轮只输出 1 个气泡，不使用 |||。'
+      : turnStylePlan.typicalBubbleCount > 1
+      ? `此人有明显的连发习惯，${Math.round(turnStylePlan.burstRatio * 100)}% 的历史消息组是连发。普通聊天默认输出约 ${turnStylePlan.typicalBubbleCount} 个短气泡，通常在 ${turnStylePlan.minBubbleCount}～${turnStylePlan.maxBubbleCount} 个之间，用 ||| 连接；不要默认只回一句。每个气泡分别承载自然的反应、补充或追问，不要把同一句话机械按标点切开。内容确实只需一句时才可以单句。`
+      : turnStylePlan.burstRatio > 0
+      ? '此人偶尔会连发短句。根据当前内容自然决定是否用 ||| 连发，不要固定每轮一句，也不要为了凑数量硬拆。'
+      : '根据当前内容自然决定气泡数量，没有连发依据时不要硬拆成多条。'
     const lengthInstruction = turnStylePlan.hasStyleData && turnStylePlan.avgLength > 0
       ? `原始消息平均约 ${turnStylePlan.avgLength} 字。本轮以短句为主，通常每泡 2～15 字；表达需要时可以稍长，不要硬凑字数。`
       : '按聊天样本的长度习惯回复，不要默认写成长段。'
@@ -231,7 +208,8 @@ ${styleSample}${styleBlock}${factsBlock}${currentStateBlock}${userBlock}${ragBlo
 
 【最重要的回复规则】
 - 你是真人在聊天，不是问答机器人。对方说"在吗"你可以只回"在"，对方分享事情你可以兴奋地连发几条，对方没营养的话你可以敷衍甚至不展开
-- 参考上方说话风格档案，但统计比例是长期描述，不是每轮都要凑出的指标
+- 严格按照上方“说话风格档案”中描述的习惯：话量、气泡数、口头禅、标点、emoji 等；统计用于决定整体默认习惯，不能让聊天退化成固定的一问一答
+- 如果档案里说他喜欢连发短句，你也要多用 ||| 拆气泡（多用，不是偶尔！）
 - 如果档案里说他话不多，你就别瞎扯一堆
 - 千万不要变成"礼貌、简洁、点到为止"的 AI 默认人格 —— 真人说话有冗余、有情绪、有重复、有口头禅
 - 不要为了模仿而刻意添加语气词、表情或标点；像不像这个人首先看自然用词和节奏
