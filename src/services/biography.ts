@@ -43,6 +43,24 @@ function parseBiographyResponse(content: string): BiographyResult {
   return result
 }
 
+export function parseBiographyText(text: string): BiographyResult {
+  const normalizedText = text.replace(/\r\n?/g, '\n')
+  const result: BiographyResult = { personaBio: '', userBio: '', currentState: '' }
+  const headings = Array.from(normalizedText.matchAll(/^【(人物小传|用户小传|当前状态)】[^\S\n]*$/gm))
+  if (headings.length === 0) {
+    result.personaBio = normalizedText.trim()
+    return result
+  }
+
+  const keys = { 人物小传: 'personaBio', 用户小传: 'userBio', 当前状态: 'currentState' } as const
+  headings.forEach((heading, index) => {
+    const start = (heading.index || 0) + heading[0].length
+    const end = headings[index + 1]?.index ?? normalizedText.length
+    result[keys[heading[1] as keyof typeof keys]] = normalizedText.slice(start, end).trim()
+  })
+  return result
+}
+
 export function formatBiography(person: Pick<DigitalPerson, 'personaBio' | 'userBio' | 'currentState'>): string {
   return [
     person.personaBio?.trim() ? `【人物小传】\n${person.personaBio.trim()}` : '',

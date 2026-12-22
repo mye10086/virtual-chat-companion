@@ -8,7 +8,7 @@ import { ImageDescService } from '../services/imageDesc'
 import { MemoryChunk } from '../services/chunking'
 import { renderMarkdown } from '../services/markdown'
 import { getAliyunEmbeddingModel } from '../services/aliyun'
-import { BiographyService, formatBiography } from '../services/biography'
+import { BiographyService, formatBiography, parseBiographyText } from '../services/biography'
 
 function toLocalFileUrl(filePath: string): string {
   return `local-file:///${filePath.replace(/\\/g, '/')}`
@@ -238,7 +238,15 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
   }
 
   const handleSaveEdit = () => {
-    if (activeTab === 'facts') {
+    if (activeTab === 'bio') {
+      onUpdatePerson({
+        ...activePerson,
+        ...parseBiographyText(draft),
+        bioUpdatedAt: new Date().toISOString(),
+        bioStatus: 'ready',
+        bioError: undefined
+      })
+    } else if (activeTab === 'facts') {
       onUpdatePerson({
         ...activePerson,
         factsProfile: draft,
@@ -861,6 +869,11 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
               </div>
             ) : editing ? (
               <>
+                {activeTab === 'bio' && (
+                  <p style={{ margin: '0 0 8px', fontSize: 12, color: '#888', lineHeight: 1.6 }}>
+                    可直接修改三个部分；请保留【人物小传】【用户小传】【当前状态】标题。保存后立即用于聊天，重新生成会覆盖手动修改。
+                  </p>
+                )}
                 <textarea
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -1125,17 +1138,15 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
-                  {activeTab !== 'bio' && (
-                    <button
-                      onClick={() => {
-                        setDraft(currentProfileText)
-                        setEditing(true)
-                      }}
-                      style={{ padding: '8px 16px', border: '1px solid #ddd', background: '#fff', borderRadius: 6, cursor: 'pointer' }}
-                    >
-                      手动编辑
-                    </button>
-                  )}
+                  <button
+                    onClick={() => {
+                      setDraft(currentProfileText)
+                      setEditing(true)
+                    }}
+                    style={{ padding: '8px 16px', border: '1px solid #ddd', background: '#fff', borderRadius: 6, cursor: 'pointer' }}
+                  >
+                    手动编辑
+                  </button>
                   {(activeTab === 'facts' || activeTab === 'user') && (
                     <>
                       <span style={{ fontSize: 11, color: '#bbb' }}>精度</span>

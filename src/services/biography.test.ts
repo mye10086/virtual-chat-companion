@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiConfig, DigitalPerson } from '../types'
-import { BiographyService, formatBiography } from './biography'
+import { BiographyService, formatBiography, parseBiographyText } from './biography'
 
 const config: ApiConfig = {
   id: 'test', name: 'Test', apiUrl: 'https://llm.example.com/v1',
@@ -79,6 +79,22 @@ describe('character biography', () => {
     expect(formatBiography({
       personaBio: '人物内容', userBio: '用户内容', currentState: '当前内容'
     })).toBe('【人物小传】\n人物内容\n\n【用户小传】\n用户内容\n\n【当前状态】\n当前内容')
+  })
+
+  it('parses manually edited sections without mixing their content', () => {
+    const edited = '【用户小传】\r\n小周喜欢徒步。\r\n\r\n【人物小传】\r\n小林性格随和。\r\n喜欢露营。\r\n\r\n【当前状态】\r\n两人保持联系。'
+    expect(parseBiographyText(edited)).toEqual({
+      personaBio: '小林性格随和。\n喜欢露营。',
+      userBio: '小周喜欢徒步。',
+      currentState: '两人保持联系。'
+    })
+    expect(formatBiography(parseBiographyText('【人物小传】\n手动修改的小传'))).toBe('【人物小传】\n手动修改的小传')
+  })
+
+  it('treats heading-free manual text as the persona biography', () => {
+    expect(parseBiographyText('只有一段手动填写的小传')).toEqual({
+      personaBio: '只有一段手动填写的小传', userBio: '', currentState: ''
+    })
   })
 
   it('requires an existing detailed profile without changing source data', async () => {
