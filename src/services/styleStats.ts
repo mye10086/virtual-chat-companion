@@ -260,14 +260,18 @@ export function createTurnStylePlan(
   personName: string,
   userName: string | undefined,
   latestUserText: string,
-  random: () => number = Math.random
+  random: () => number = Math.random,
+  trailingSingleBubbleTurns = 0
 ): TurnStylePlan {
   const stats = computeStyleStats(history, personName, userName)
   const lengths = stats.bursts.bubbleLengths
   const multiBubbleGroups = lengths.filter(length => length >= 2)
   let bubbleCount = 1
+  const shouldBurst = multiBubbleGroups.length > 0 && (
+    trailingSingleBubbleTurns >= 2 || random() < stats.bursts.burstRatio
+  )
 
-  if (lengths.length > 0 && multiBubbleGroups.length > 0 && random() < stats.bursts.burstRatio) {
+  if (lengths.length > 0 && shouldBurst) {
     const extendedBurstGroups = multiBubbleGroups.filter(length => length >= 3)
     // 大量两句组会把真正的长连发淹没；保留原始分布，同时给三句以上的真实样本一半抽样机会。
     const candidates = extendedBurstGroups.length > 0 && random() < 0.5

@@ -271,7 +271,7 @@ describe('model request routing', () => {
     expect(prompt).not.toContain('尚未同步的旧小传')
   })
 
-  it('requests an exact short-bubble pattern and removes uncharacteristic trailing periods', async () => {
+  it('avoids a third consecutive single-bubble reply and removes uncharacteristic trailing periods', async () => {
     const styledPerson: DigitalPerson = {
       ...person,
       userName: '小周',
@@ -283,13 +283,17 @@ describe('model request routing', () => {
       ],
       stylePersona: '【气泡习惯】有连发短句\n【标点习惯】句号很少'
     }
-    vi.spyOn(Math, 'random').mockReturnValue(0)
+    vi.spyOn(Math, 'random').mockReturnValue(0.99)
     const fetchMock = vi.fn().mockResolvedValue(completion('我看看。|||马上来。'))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(AiService.chat(styledPerson, [{
-      id: 'question', role: 'user', content: '给我讲讲', timestamp: '2026-12-22T03:00:00.000Z'
-    }], aliyunConfig)).resolves.toEqual({
+    await expect(AiService.chat(styledPerson, [
+      { id: 'previous-question-1', role: 'user', content: '在忙吗', timestamp: '2026-12-22T02:58:00.000Z' },
+      { id: 'previous-answer-1', role: 'assistant', content: '没有', timestamp: '2026-12-22T02:58:10.000Z' },
+      { id: 'previous-question-2', role: 'user', content: '在干嘛', timestamp: '2026-12-22T02:59:00.000Z' },
+      { id: 'previous-answer-2', role: 'assistant', content: '刷手机', timestamp: '2026-12-22T02:59:10.000Z' },
+      { id: 'question', role: 'user', content: '给我讲讲', timestamp: '2026-12-22T03:00:00.000Z' }
+    ], aliyunConfig)).resolves.toEqual({
       messages: [
         { text: '我看看', emoji: undefined, image: undefined },
         { text: '马上来', emoji: undefined, image: undefined }

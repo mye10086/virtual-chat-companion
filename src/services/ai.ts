@@ -50,6 +50,28 @@ function isPhotoRequest(text: string): boolean {
   return /照片|图片|发张|发一张|来一张/.test(normalized) && /看看|看下|看一下|给我|发|展示|分享/.test(normalized)
 }
 
+function countTrailingSingleBubbleTurns(context: ConversationMessage[]): number {
+  const turnBubbleCounts: number[] = []
+  let currentBubbleCount = 0
+
+  for (const message of context) {
+    if (message.role === 'user') {
+      if (currentBubbleCount > 0) turnBubbleCounts.push(currentBubbleCount)
+      currentBubbleCount = 0
+    } else if (!message.isEmoji && !message.isImage && message.content.trim()) {
+      currentBubbleCount += 1
+    }
+  }
+  if (currentBubbleCount > 0) turnBubbleCounts.push(currentBubbleCount)
+
+  let trailingSingles = 0
+  for (let index = turnBubbleCounts.length - 1; index >= 0; index -= 1) {
+    if (turnBubbleCounts[index] !== 1) break
+    trailingSingles += 1
+  }
+  return trailingSingles
+}
+
 function resolveChatConnection(
   aliyun: AliyunConfig | undefined,
   deepseek: ApiConfig | undefined,
@@ -113,7 +135,12 @@ export class AiService {
       return selected?.path
     }
     const turnStylePlan = createTurnStylePlan(
-      person.chatHistory, person.name, person.userName, latestUserMessage?.content || ''
+      person.chatHistory,
+      person.name,
+      person.userName,
+      latestUserMessage?.content || '',
+      Math.random,
+      countTrailingSingleBubbleTurns(recentContext)
     )
 
     let ragBlock = ''

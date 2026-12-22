@@ -52,6 +52,14 @@ describe('raw conversation style statistics', () => {
     expect(plan.bubbleCount).toBe(1)
   })
 
+  it('avoids a third consecutive single-bubble reply in ordinary conversation', () => {
+    const plan = createTurnStylePlan(history, '小林', '小周', '后来呢', () => 0.99, 2)
+    expect(plan.bubbleCount).toBe(2)
+
+    const stillRandom = createTurnStylePlan(history, '小林', '小周', '后来呢', () => 0.99, 1)
+    expect(stillRandom.bubbleCount).toBe(1)
+  })
+
   it('gives real three-plus bubble bursts a chance alongside two-bubble replies', () => {
     const variedHistory = [
       message('1', '小林', '哈哈', 0),
