@@ -9,6 +9,7 @@ import { UserPersonaService } from './services/userPersona'
 import { KeyedSerialQueue } from './services/keyedSerialQueue'
 import { appendToConversation } from './services/conversation'
 import { SessionMemoryService } from './services/sessionMemory'
+import { AutomaticUserMemoryService } from './services/automaticUserMemory'
 
 type Page = 'chat' | 'settings' | 'import'
 
@@ -318,25 +319,48 @@ function App() {
           throw new Error('未配置阿里云 API Key，请在设置页面填写阿里云百炼的 Key')
         }
 
-        const preparedPerson = await SessionMemoryService.prepare(person, currentConv, aliyunConfig)
+        const analysisConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
+        const [sessionPerson, learnedPerson] = await Promise.all([
+          SessionMemoryService.prepare(person, currentConv, aliyunConfig),
+          AutomaticUserMemoryService.prepare(person, currentConv, analysisConfig)
+        ])
         let personForChat = person
-        if (preparedPerson !== person) {
+        if (sessionPerson !== person || learnedPerson !== person) {
           if ((personGenerationsRef.current[personId] || 0) !== generation) return
           const latestPerson = digitalPersonsRef.current.find(p => p.id === personId)
           if (!latestPerson) return
-          personForChat = {
-            ...latestPerson,
-            sessionSummary: preparedPerson.sessionSummary,
-            sessionSummaryThroughId: preparedPerson.sessionSummaryThroughId,
-            sessionSummaryUpdatedAt: preparedPerson.sessionSummaryUpdatedAt
+          const memoryUpdate: Partial<DigitalPerson> = {}
+          if (sessionPerson !== person) {
+            Object.assign(memoryUpdate, {
+              sessionSummary: sessionPerson.sessionSummary,
+              sessionSummaryThroughId: sessionPerson.sessionSummaryThroughId,
+              sessionSummaryUpdatedAt: sessionPerson.sessionSummaryUpdatedAt
+            })
           }
+          if (learnedPerson !== person) {
+            memoryUpdate.userPersonaLearnedThroughId = learnedPerson.userPersonaLearnedThroughId
+            const profileChanged = (learnedPerson.userPersona?.trim() || '') !== (person.userPersona?.trim() || '')
+            if (profileChanged) {
+              Object.assign(memoryUpdate, {
+                userPersona: learnedPerson.userPersona,
+                userPersonaUpdatedAt: learnedPerson.userPersonaUpdatedAt,
+                userPersonaStatus: learnedPerson.userPersonaStatus,
+                userPersonaError: learnedPerson.userPersonaError,
+                userBio: learnedPerson.userBio,
+                bioUpdatedAt: learnedPerson.bioUpdatedAt,
+                bioStatus: learnedPerson.bioStatus,
+                bioError: learnedPerson.bioError
+              })
+            }
+          }
+          personForChat = { ...latestPerson, ...memoryUpdate }
           const updatedPersons = digitalPersonsRef.current.map(p => p.id === personId ? personForChat : p)
           digitalPersonsRef.current = updatedPersons
           setDigitalPersons(updatedPersons)
           try {
             await StorageService.saveDigitalPersons(updatedPersons)
           } catch (error) {
-            console.error('保存当前会话摘要失败，本轮继续聊天:', error)
+            console.error('保存自动记忆更新失败，本轮继续聊天:', error)
           }
         }
 

@@ -101,6 +101,7 @@ export interface DigitalPerson {
   userName?: string
   userPersona?: string
   userPersonaUpdatedAt?: string
+  userPersonaLearnedThroughId?: string
   userPersonaStatus?: FactsProfileStatus
   userPersonaError?: string
 }
