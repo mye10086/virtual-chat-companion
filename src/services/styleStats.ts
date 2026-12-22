@@ -18,6 +18,7 @@ export interface StyleStats {
     avgBubblesPerBurst: number
     burstRatio: number
     maxBubbles: number
+    bubbleLengths: number[]
     sampleBursts: string[][]
   }
   punctuation: Record<string, number>
@@ -75,35 +76,34 @@ function detectBursts(history: ChatMessage[], targetSender: string): {
   avgBubblesPerBurst: number
   burstRatio: number
   maxBubbles: number
+  bubbleLengths: number[]
   sampleBursts: string[][]
 } {
   const groups: ChatMessage[][] = []
   let current: ChatMessage[] = []
+  const flush = () => {
+    if (current.length > 0) groups.push(current)
+    current = []
+  }
 
-  const filtered = history.filter(m => m.senderName === targetSender)
-
-  for (let i = 0; i < filtered.length; i++) {
-    const msg = filtered[i]
-    const prev = current[current.length - 1]
-    if (!prev) {
-      current = [msg]
+  for (const msg of history) {
+    if (msg.senderName !== targetSender || msg.isEmoji || msg.isImage || !msg.content.trim()) {
+      flush()
       continue
     }
-    const dt = new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime()
-    if (dt <= 60000) {
-      current.push(msg)
-    } else {
-      if (current.length > 0) groups.push(current)
-      current = [msg]
-    }
+    const prev = current[current.length - 1]
+    const dt = prev
+      ? new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime()
+      : 0
+    if (prev && (!Number.isFinite(dt) || dt < 0 || dt > 60000)) flush()
+    current.push(msg)
   }
-  if (current.length > 0) groups.push(current)
+  flush()
 
   if (groups.length === 0) {
-    return { avgBubblesPerBurst: 0, burstRatio: 0, maxBubbles: 0, sampleBursts: [] }
+    return { avgBubblesPerBurst: 0, burstRatio: 0, maxBubbles: 0, bubbleLengths: [], sampleBursts: [] }
   }
 
-  const totalBubbles = groups.reduce((s, g) => s + g.length, 0)
   const burstGroups = groups.filter(g => g.length >= 2)
   const burstRatio = burstGroups.length / groups.length
   const maxBubbles = Math.max(...groups.map(g => g.length))
@@ -113,7 +113,6 @@ function detectBursts(history: ChatMessage[], targetSender: string): {
 
   const samples = burstGroups
     .filter(g => g.length >= 2 && g.length <= 5)
-    .filter(g => g.every(m => !m.isEmoji && !m.isImage && m.content.length > 0))
     .slice(0, 200)
     .sort(() => Math.random() - 0.5)
     .slice(0, 5)
@@ -123,6 +122,7 @@ function detectBursts(history: ChatMessage[], targetSender: string): {
     avgBubblesPerBurst: Math.round(avgBubblesPerBurst * 10) / 10,
     burstRatio: Math.round(burstRatio * 100) / 100,
     maxBubbles,
+    bubbleLengths: groups.map(group => group.length),
     sampleBursts: samples
   }
 }
@@ -243,6 +243,46 @@ export function computeStyleStats(history: ChatMessage[], personName: string, us
       ...countNgrams(texts, 2, 8, 'end')
     ].sort((a, b) => b.count - a.count).slice(0, 10),
     emojiFaceUsage: countEmojiFaces(texts)
+  }
+}
+
+export interface TurnStylePlan {
+  hasStyleData: boolean
+  bubbleCount: number
+  avgLength: number
+  burstRatio: number
+  periodPerThousand: number
+  commaPerThousand: number
+}
+
+export function createTurnStylePlan(
+  history: ChatMessage[],
+  personName: string,
+  userName: string | undefined,
+  latestUserText: string,
+  random: () => number = Math.random
+): TurnStylePlan {
+  const stats = computeStyleStats(history, personName, userName)
+  const lengths = stats.bursts.bubbleLengths
+  const multiBubbleGroups = lengths.filter(length => length >= 2)
+  let bubbleCount = 1
+
+  if (lengths.length > 0 && multiBubbleGroups.length > 0 && random() < stats.bursts.burstRatio) {
+    const selected = multiBubbleGroups[Math.floor(random() * multiBubbleGroups.length)]
+    bubbleCount = Math.min(selected, 6)
+  }
+
+  if (/^\s*(在吗|在么|在|你好|您好|哈喽|hello|hi|嗯|哦|好|好的)[!！?？~～\s]*$/i.test(latestUserText)) {
+    bubbleCount = 1
+  }
+
+  return {
+    hasStyleData: stats.textMessages > 0,
+    bubbleCount,
+    avgLength: stats.lengthDistribution.avg,
+    burstRatio: stats.bursts.burstRatio,
+    periodPerThousand: stats.punctuation['句号'] || 0,
+    commaPerThousand: stats.punctuation['逗号'] || 0
   }
 }
 

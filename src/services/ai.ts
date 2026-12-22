@@ -3,6 +3,7 @@ import { RagService } from './rag'
 import { EmojiDescService } from './emojiDesc'
 import { DEFAULT_CHAT_MODEL, getAliyunEmbeddingModel } from './aliyun'
 import { findImageByDescription } from './imageSearch'
+import { createTurnStylePlan } from './styleStats'
 
 interface ChatResponse {
   messages: Array<{
@@ -62,14 +63,17 @@ export class AiService {
     const imageCatalog = await this.buildImageCatalog(person)
     const imageList = this.formatImageList(imageCatalog)
     const recentContext = context.slice(-20)
+    const latestUserMessage = [...recentContext].reverse().find(m => m.role === 'user' && !m.isEmoji && !m.isImage)
+    const turnStylePlan = createTurnStylePlan(
+      person.chatHistory, person.name, person.userName, latestUserMessage?.content || ''
+    )
 
     let ragBlock = ''
     const embeddingModel = getAliyunEmbeddingModel(config)
     if (person.ragIndexedAt && person.ragEmbeddingModel === embeddingModel && config.apiKey) {
-      const lastUserMsg = [...context].reverse().find(m => m.role === 'user' && !m.isEmoji && !m.isImage)
-      if (lastUserMsg && lastUserMsg.content.length >= 2) {
+      if (latestUserMessage && latestUserMessage.content.length >= 2) {
         try {
-          const chunks = await RagService.retrieve(person.id, lastUserMsg.content, config, 8, person.ragEmbeddingModel)
+          const chunks = await RagService.retrieve(person.id, latestUserMessage.content, config, 8, person.ragEmbeddingModel)
           if (chunks.length > 0) {
             ragBlock = `\n\n【相关历史记忆 - 仅供参考真实细节，绝不要原样照搬】\n${RagService.formatChunksForPrompt(chunks)}\n\n上面是从${person.name}的真实聊天记录里检索出的相关片段，每段都标有原始记录日期。如果对方问的事情在这些片段里出现过，你回复时要符合这些片段里的事实和细节，但其中的计划、约定和临时状态必须先按当前时间校准；如果片段里没有，按事实档案处理。`
           }
@@ -101,8 +105,19 @@ export class AiService {
       : (person.userName ? `\n\n【你（${person.name}）正在和"${person.userName}"聊天】回复时把对方当成 ${person.userName}。` : '')
 
     const styleBlock = (person.stylePersona && person.stylePersona.trim())
-      ? `\n\n【${person.name}的说话风格档案 - 严格遵循！这是最重要的指令】\n${person.stylePersona.trim()}`
+      ? `\n\n【${person.name}的说话风格档案 - 描述整体习惯，不是每轮都要完成的指标】\n${person.stylePersona.trim()}`
       : `\n\n【风格提示】请根据上方聊天样本学习此人的说话风格，不要按 AI 助手的默认习惯回复。`
+
+    const bubbleInstruction = turnStylePlan.bubbleCount > 1
+      ? `本轮必须输出 ${turnStylePlan.bubbleCount} 个短气泡，用 ${turnStylePlan.bubbleCount - 1} 个 ||| 连接。每个气泡是一句自然短话，不要把同一句话机械按标点切开。`
+      : '本轮只输出 1 个气泡，不使用 |||，也不要用换行拆成多条。'
+    const lengthInstruction = turnStylePlan.hasStyleData && turnStylePlan.avgLength > 0
+      ? `原始消息平均约 ${turnStylePlan.avgLength} 字。本轮以短句为主，通常每泡 2～15 字；表达需要时可以稍长，不要硬凑字数。`
+      : '按聊天样本的长度习惯回复，不要默认写成长段。'
+    const punctuationInstruction = turnStylePlan.hasStyleData && turnStylePlan.periodPerThousand < 2
+      ? '原始聊天很少使用句号。本轮陈述句末尾通常不加“。”；也不要为了完整句式额外添加逗号。'
+      : '标点按原始聊天习惯使用，不要额外润色成书面句式。'
+    const turnStyleBlock = `\n\n【本轮输出形态 - 必须照做】\n- ${bubbleInstruction}\n- ${lengthInstruction}\n- ${punctuationInstruction}\n- 高频词、开头、结尾和语气词只是长期统计，不要每轮刻意使用，更不要连续堆砌“然后”“吧”“哈”“啊”。`
 
     const messages = [
       {
@@ -124,20 +139,17 @@ ${styleSample}${styleBlock}${factsBlock}${currentStateBlock}${userBlock}${ragBlo
 
 【最重要的回复规则】
 - 你是真人在聊天，不是问答机器人。对方说"在吗"你可以只回"在"，对方分享事情你可以兴奋地连发几条，对方没营养的话你可以敷衍甚至不展开
-- 严格按照上方"说话风格档案"中描述的习惯：话量、气泡数、口头禅、标点、emoji 等
-- 如果档案里说他喜欢连发短句，你也要多用 ||| 拆气泡（多用，不是偶尔！）
+- 参考上方说话风格档案，但统计比例是长期描述，不是每轮都要凑出的指标
 - 如果档案里说他话不多，你就别瞎扯一堆
 - 千万不要变成"礼貌、简洁、点到为止"的 AI 默认人格 —— 真人说话有冗余、有情绪、有重复、有口头禅
+- 不要为了模仿而刻意添加语气词、表情或标点；像不像这个人首先看自然用词和节奏
 
 【对话规则】
 - 用"${person.name}"的身份回复，不要暴露你是AI
 - 用中文回复，自然、口语化
 
-【多消息（气泡）规则】
-- 用 ||| 把回复拆成多个气泡
-- 例如："今天天气不错|||适合出去玩|||你有空吗"
-- 连发气泡的数量必须匹配风格档案中的连发习惯
-- 普通换行也会拆成多个气泡
+【多消息（气泡）规则】${turnStyleBlock}
+- 普通换行也会拆成多个气泡，所以只准按本轮要求的气泡数输出
 
 【可用的照片目录】
 以下是${person.name}曾经发过的照片及其上下文。想要发某张照片时，用 [IMAGE:#编号] 指定：
@@ -203,7 +215,6 @@ ${imageList}
 
     const data = await response.json()
     let aiContent = data.choices[0].message.content || ''
-    const latestUserMessage = [...recentContext].reverse().find(m => m.role === 'user' && !m.isEmoji && !m.isImage)
     aiContent = await this.repairExpiredScheduleAnswer(
       latestUserMessage?.content || '', aiContent, person.name, url, apiKey, config
     )
@@ -252,7 +263,13 @@ ${imageList}
         emoji = matchedPath
       }
 
-      const finalText = text.trim().replace(/\n{2,}/g, '\n')
+      let finalText = text.trim().replace(/\n{2,}/g, '\n')
+      if (turnStylePlan.hasStyleData && turnStylePlan.periodPerThousand < 2) {
+        finalText = finalText.replace(/。+$/g, '')
+      }
+      if (turnStylePlan.hasStyleData && turnStylePlan.commaPerThousand < 2) {
+        finalText = finalText.replace(/[，,]+$/g, '')
+      }
       if (finalText || emoji || image) {
         resultMessages.push({ text: finalText, emoji, image })
       }

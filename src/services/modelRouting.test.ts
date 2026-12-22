@@ -186,6 +186,38 @@ describe('model request routing', () => {
     expect(prompt).not.toContain('尚未同步的旧小传')
   })
 
+  it('requests an exact short-bubble pattern and removes uncharacteristic trailing periods', async () => {
+    const styledPerson: DigitalPerson = {
+      ...person,
+      userName: '小周',
+      chatHistory: [
+        { id: '1', senderName: '小林', content: '哈哈', timestamp: '1970-01-01T00:00:00.000Z', isImage: false, isEmoji: false },
+        { id: '2', senderName: '小林', content: '笑死', timestamp: '1970-01-01T00:00:10.000Z', isImage: false, isEmoji: false },
+        { id: '3', senderName: '小周', content: '你们聊啥', timestamp: '1970-01-01T00:00:20.000Z', isImage: false, isEmoji: false },
+        { id: '4', senderName: '小林', content: '我看看', timestamp: '1970-01-01T00:00:30.000Z', isImage: false, isEmoji: false }
+      ],
+      stylePersona: '【气泡习惯】有连发短句\n【标点习惯】句号很少'
+    }
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const fetchMock = vi.fn().mockResolvedValue(completion('我看看。|||马上来。'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(AiService.chat(styledPerson, [{
+      id: 'question', role: 'user', content: '给我讲讲', timestamp: '2026-12-22T03:00:00.000Z'
+    }], aliyunConfig)).resolves.toEqual({
+      messages: [
+        { text: '我看看', emoji: undefined, image: undefined },
+        { text: '马上来', emoji: undefined, image: undefined }
+      ]
+    })
+
+    const prompt = requestBody(fetchMock).messages[0].content
+    expect(prompt).toContain('本轮必须输出 2 个短气泡')
+    expect(prompt).toContain('用 1 个 ||| 连接')
+    expect(prompt).toContain('原始聊天很少使用句号')
+    expect(prompt).toContain('不是每轮都要完成的指标')
+  })
+
   it('uses the same Aliyun role model for proactive chat', async () => {
     const fetchMock = vi.fn().mockResolvedValue(completion('刚看到一家新店'))
     vi.stubGlobal('fetch', fetchMock)
