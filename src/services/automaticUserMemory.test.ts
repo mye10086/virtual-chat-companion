@@ -115,6 +115,34 @@ describe('automatic user memory', () => {
     await expect(AutomaticUserMemoryService.prepare(person, messages(20), config)).resolves.toBe(person)
   })
 
+  it('flushes only the unlearned tail when closing, including a partial batch', async () => {
+    const learnedPerson = { ...person, userPersonaLearnedThroughId: 'm20' }
+    const learn = vi.spyOn(UserPersonaService, 'learnFromConversations').mockResolvedValue(person.userPersona!)
+
+    const result = await AutomaticUserMemoryService.prepare(
+      learnedPerson,
+      messages(22),
+      config,
+      { force: true, throwOnError: true }
+    )
+    expect(learn).toHaveBeenCalledTimes(1)
+    expect(learn.mock.calls[0][3].map(message => message.id)).toEqual(['m21', 'm22'])
+    expect(result.userPersonaLearnedThroughId).toBe('m22')
+
+    await AutomaticUserMemoryService.prepare(learnedPerson, messages(20), config, { force: true })
+    expect(learn).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports close-time learning failures so the dialog can offer a retry', async () => {
+    vi.spyOn(UserPersonaService, 'learnFromConversations').mockRejectedValue(new Error('synthetic close failure'))
+    await expect(AutomaticUserMemoryService.prepare(
+      person,
+      messages(3),
+      config,
+      { force: true, throwOnError: true }
+    )).rejects.toThrow('synthetic close failure')
+  })
+
   it('requires source dates and correct first-person ownership when learning', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

@@ -5,7 +5,6 @@ import ChatWindow from './components/ChatWindow'
 import SettingsPage from './components/SettingsPage'
 import ImportPage from './components/ImportPage'
 import { StorageService, waitForPendingWrites } from './services/storage'
-import { UserPersonaService } from './services/userPersona'
 import { KeyedSerialQueue } from './services/keyedSerialQueue'
 import { appendToConversation } from './services/conversation'
 import { SessionMemoryService } from './services/sessionMemory'
@@ -23,6 +22,8 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [showCloseDialog, setShowCloseDialog] = useState(false)
   const [closeDialogLoading, setCloseDialogLoading] = useState(false)
+  const [closeDialogProgress, setCloseDialogProgress] = useState('')
+  const [closeDialogError, setCloseDialogError] = useState('')
   const [isImporting, setIsImporting] = useState(false)
 
   const conversationsRef = useRef<Record<string, ConversationMessage[]>>({})
@@ -155,39 +156,59 @@ function App() {
 
   const handleCloseError = (err: unknown) => {
     console.error('关闭前保存失败:', err)
-    window.alert('关闭前保存失败，应用暂未关闭。请检查数据目录是否可写，然后重试。')
+    const detail = err instanceof Error ? err.message : '未知错误'
+    setCloseDialogProgress('')
+    setCloseDialogError(`关闭前保存失败：${detail}。应用暂未关闭，请重试或选择直接关闭。`)
   }
 
   const handleCloseWithUpdate = async () => {
     setCloseDialogLoading(true)
+    setCloseDialogError('')
+    setCloseDialogProgress('正在检查尚未学习的对话…')
     try {
-      const apiConfig = settings.apiConfigs.find(c => c.isActive && c.apiKey)
-      if (apiConfig?.apiKey) {
-        const allConvs = { ...conversationsRef.current }
-        for (const person of digitalPersons) {
-          if (!person.userName) continue
-          const convs = allConvs[person.id] || []
-          const userMsgs = convs.filter(m => m.role === 'user')
-          if (userMsgs.length === 0) continue
-          try {
-            const result = await UserPersonaService.learnFromConversations(
-              person.userName,
-              person.name,
-              person.userPersona || '',
-              convs,
-              apiConfig
-            )
-            if (result) {
-              person.userPersona = result
-              person.userPersonaUpdatedAt = new Date().toISOString()
-              person.userPersonaStatus = 'ready'
-            }
-          } catch (err) {
-            console.error(`更新 ${person.name} 的关于你档案失败:`, err)
+      const apiConfig = settingsRef.current.apiConfigs.find(c => c.isActive && c.apiKey.trim())
+      if (!apiConfig) throw new Error('未配置可用的 DeepSeek API Key')
+
+      const allConvs = conversationsRef.current
+      const persons = digitalPersonsRef.current.filter(person => person.userName?.trim())
+      let updatedPersons = [...digitalPersonsRef.current]
+      const failures: string[] = []
+      let hasUpdates = false
+
+      for (let index = 0; index < persons.length; index++) {
+        const person = persons[index]
+        setCloseDialogProgress(`正在更新 ${index + 1} / ${persons.length}：${person.name}`)
+        try {
+          const learnedPerson = await AutomaticUserMemoryService.prepare(
+            person,
+            allConvs[person.id] || [],
+            apiConfig,
+            { force: true, throwOnError: true }
+          )
+          if (learnedPerson !== person) {
+            updatedPersons = updatedPersons.map(item => item.id === person.id ? learnedPerson : item)
+            hasUpdates = true
           }
+        } catch (err) {
+          console.error(`更新 ${person.name} 的关于你档案失败:`, err)
+          failures.push(person.name)
         }
-        await StorageService.saveDigitalPersons(digitalPersons)
       }
+
+      if (hasUpdates) {
+        setCloseDialogProgress('正在保存更新后的档案…')
+        digitalPersonsRef.current = updatedPersons
+        setDigitalPersons(updatedPersons)
+        await StorageService.saveDigitalPersons(updatedPersons)
+      }
+
+      if (failures.length > 0) {
+        setCloseDialogProgress('')
+        setCloseDialogError(`以下数字人更新失败：${failures.join('、')}。其他修改已保存，可以重试或直接关闭。`)
+        return
+      }
+
+      setCloseDialogProgress('更新完成，正在关闭应用…')
       await confirmCloseAfterSaving()
     } catch (err) {
       handleCloseError(err)
@@ -198,6 +219,8 @@ function App() {
 
   const handleCloseWithoutUpdate = async () => {
     setCloseDialogLoading(true)
+    setCloseDialogError('')
+    setCloseDialogProgress('正在保存并关闭应用…')
     try {
       await confirmCloseAfterSaving()
     } catch (err) {
@@ -208,6 +231,8 @@ function App() {
   }
 
   const handleCancelClose = () => {
+    setCloseDialogProgress('')
+    setCloseDialogError('')
     setShowCloseDialog(false)
   }
 
@@ -525,6 +550,28 @@ function App() {
                 <p style={{ fontSize: 12, color: '#d46b08' }}>⚠ 未配置可用的 DeepSeek API Key，无法更新。</p>
               )}
             </div>
+            {closeDialogProgress && (
+              <div role="status" aria-live="polite" style={{
+                marginTop: 16, padding: '12px 14px', borderRadius: 8,
+                background: '#f0f9ff', border: '1px solid #bae6fd', color: '#0369a1', textAlign: 'left'
+              }}>
+                <div style={{ fontSize: 14, fontWeight: 600 }}>{closeDialogProgress}</div>
+                {closeDialogLoading && (
+                  <div style={{ marginTop: 5, fontSize: 12, lineHeight: 1.6 }}>
+                    正在整理新事实，调用模型时可能需要等待，请稍候。
+                  </div>
+                )}
+              </div>
+            )}
+            {closeDialogError && (
+              <div role="alert" style={{
+                marginTop: 16, padding: '12px 14px', borderRadius: 8,
+                background: '#fff2f0', border: '1px solid #ffccc7', color: '#cf1322',
+                fontSize: 13, lineHeight: 1.6, textAlign: 'left'
+              }}>
+                {closeDialogError}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 20 }}>
               <button onClick={handleCancelClose}
                 disabled={closeDialogLoading}

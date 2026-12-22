@@ -8,7 +8,8 @@ export class AutomaticUserMemoryService {
   static async prepare(
     person: DigitalPerson,
     context: ConversationMessage[],
-    config?: ApiConfig
+    config?: ApiConfig,
+    options: { force?: boolean; throwOnError?: boolean } = {}
   ): Promise<DigitalPerson> {
     if (!person.userName?.trim() || !config?.apiKey?.trim()) return person
 
@@ -17,7 +18,7 @@ export class AutomaticUserMemoryService {
       ? messages.findIndex(message => message.id === person.userPersonaLearnedThroughId)
       : -1
     const pending = messages.slice(anchorIndex >= 0 ? anchorIndex + 1 : 0)
-    if (pending.length < AUTO_USER_MEMORY_BATCH_SIZE) return person
+    if (pending.length === 0 || (!options.force && pending.length < AUTO_USER_MEMORY_BATCH_SIZE)) return person
 
     const learnedThroughId = pending[pending.length - 1].id
     const positionOnlyUpdate: DigitalPerson = { ...person, userPersonaLearnedThroughId: learnedThroughId }
@@ -68,6 +69,7 @@ export class AutomaticUserMemoryService {
       }
       return updated
     } catch (error) {
+      if (options.throwOnError) throw error
       console.warn('关于你自动增量学习失败，本轮继续聊天:', error)
       return person
     }
