@@ -61,4 +61,23 @@ describe('mergeChatHistory', () => {
     expect(result.newCount).toBe(1)
     expect(result.messages.map(item => item.id)).toEqual(['new', 'old'])
   })
+
+  it('repairs legacy inline emoji flags and placeholders when updating an existing person', () => {
+    const result = mergeChatHistory(
+      [
+        message('inline', { content: '[表情包]', isImage: false, isEmoji: true }),
+        message('quoted', { content: '你电脑黑色', isImage: false, isEmoji: true })
+      ],
+      [
+        message('inline', { content: '[嘿哈]', isImage: false, isEmoji: false }),
+        message('quoted', { content: '你电脑黑色', isImage: false, isEmoji: false })
+      ]
+    )
+
+    expect(result.updatedCount).toBe(2)
+    expect(result.messages).toEqual([
+      expect.objectContaining({ id: 'inline', content: '[嘿哈]', isEmoji: false }),
+      expect.objectContaining({ id: 'quoted', content: '你电脑黑色', isEmoji: false })
+    ])
+  })
 })

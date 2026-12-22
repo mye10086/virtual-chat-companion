@@ -9,10 +9,14 @@ export interface ChatHistoryMergeResult {
 }
 
 function enrichExistingMessage(existing: ChatMessage, incoming: ChatMessage): ChatMessage {
+  const repairsInlineEmoji = existing.isEmoji && !existing.emojiPath && !incoming.isEmoji && !incoming.emojiPath
   return {
     ...existing,
+    content: repairsInlineEmoji && existing.content === '[表情包]' && incoming.content.trim()
+      ? incoming.content
+      : existing.content,
     isImage: existing.isImage || incoming.isImage,
-    isEmoji: existing.isEmoji || incoming.isEmoji,
+    isEmoji: repairsInlineEmoji ? false : existing.isEmoji || incoming.isEmoji,
     isVoice: existing.isVoice || incoming.isVoice,
     imagePath: existing.imagePath || incoming.imagePath,
     emojiPath: existing.emojiPath || incoming.emojiPath,
