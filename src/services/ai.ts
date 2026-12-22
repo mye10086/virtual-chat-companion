@@ -115,9 +115,7 @@ export class AiService {
     const turnStylePlan = createTurnStylePlan(
       person.chatHistory, person.name, person.userName, latestUserMessage?.content || ''
     )
-    const targetBubbleCount = turnStylePlan.typicalBubbleCount > 1
-      ? turnStylePlan.minBubbleCount + Math.floor(Math.random() * (turnStylePlan.maxBubbleCount - turnStylePlan.minBubbleCount + 1))
-      : 1
+    const targetBubbleCount = turnStylePlan.targetBubbleCount
 
     let ragBlock = ''
     const embeddingModel = getAliyunEmbeddingModel(config)
@@ -168,11 +166,9 @@ export class AiService {
 
     const bubbleInstruction = turnStylePlan.forceSingleBubble
       ? '对方只是简单打招呼或应答，本轮只输出 1 个气泡，不使用 |||。'
-      : turnStylePlan.typicalBubbleCount > 1
-      ? `此人有明显的连发习惯，${Math.round(turnStylePlan.burstRatio * 100)}% 的历史消息组是连发，日常连发数量通常在 ${turnStylePlan.minBubbleCount}～${turnStylePlan.maxBubbleCount} 个之间变化。本轮输出 ${targetBubbleCount} 个短气泡，用 ${targetBubbleCount - 1} 个 ||| 连接，不能只回答一个关键词或一句话就结束。每个气泡分别承载自然的反应、补充或追问，不要把同一句话机械按标点切开，也不要编造没有依据的事实。即使答案像“冬至啊”一样短，也要自然接住话题并补充反应或反问。`
-      : turnStylePlan.burstRatio > 0
-      ? '此人偶尔会连发短句。根据当前内容自然决定是否用 ||| 连发，不要固定每轮一句，也不要为了凑数量硬拆。'
-      : '根据当前内容自然决定气泡数量，没有连发依据时不要硬拆成多条。'
+      : targetBubbleCount === 1
+      ? '本轮按此人的真实历史气泡分布抽到单句，只输出 1 个气泡，不使用 |||，也不要为了凑数量硬拆。'
+      : `此人${Math.round(turnStylePlan.burstRatio * 100)}% 的历史消息组是连发，连发时平均 ${turnStylePlan.avgBubblesPerBurst} 个气泡。本轮从真实历史气泡组中抽到 ${targetBubbleCount} 个，因此输出 ${targetBubbleCount} 个短气泡，用 ${targetBubbleCount - 1} 个 ||| 连接。每个气泡分别承载自然的反应、补充或追问，不要把同一句话机械按标点切开，也不要编造没有依据的事实。即使答案像“冬至啊”一样短，也要自然接住话题并补充反应或反问。`
     const lengthInstruction = turnStylePlan.hasStyleData && turnStylePlan.avgLength > 0
       ? `原始消息平均约 ${turnStylePlan.avgLength} 字。本轮以短句为主，通常每泡 2～15 字；表达需要时可以稍长，不要硬凑字数。`
       : '按聊天样本的长度习惯回复，不要默认写成长段。'
@@ -294,7 +290,7 @@ ${imageList}
     aiContent = await this.repairExpiredScheduleAnswer(
       latestUserMessage?.content || '', aiContent, person.name, url, apiKey, model
     )
-    if (!turnStylePlan.forceSingleBubble && turnStylePlan.typicalBubbleCount > 1) {
+    if (!turnStylePlan.forceSingleBubble && targetBubbleCount > 1) {
       aiContent = await this.repairMissingBurst(
         latestUserMessage?.content || '',
         aiContent,

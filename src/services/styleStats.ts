@@ -248,12 +248,11 @@ export function computeStyleStats(history: ChatMessage[], personName: string, us
 
 export interface TurnStylePlan {
   hasStyleData: boolean
-  typicalBubbleCount: number
-  minBubbleCount: number
-  maxBubbleCount: number
+  targetBubbleCount: number
   forceSingleBubble: boolean
   avgLength: number
   burstRatio: number
+  avgBubblesPerBurst: number
   periodPerThousand: number
   commaPerThousand: number
 }
@@ -262,24 +261,23 @@ export function createTurnStylePlan(
   history: ChatMessage[],
   personName: string,
   userName: string | undefined,
-  latestUserText: string
+  latestUserText: string,
+  random: () => number = Math.random
 ): TurnStylePlan {
   const stats = computeStyleStats(history, personName, userName)
-  const hasMultiBubbleSamples = stats.bursts.bubbleLengths.some(length => length >= 2)
   const forceSingleBubble = /^\s*(在吗|在么|在|你好|您好|哈喽|hello|hi|嗯|哦|好|好的)[!！?？~～\s]*$/i.test(latestUserText)
-  const favorsBursts = hasMultiBubbleSamples && stats.bursts.burstRatio >= 0.35
-  const typicalBubbleCount = favorsBursts
-    ? Math.max(2, Math.min(6, Math.round(stats.bursts.avgBubblesPerBurst)))
+  const bubbleLengths = stats.bursts.bubbleLengths
+  const sampledBubbleCount = bubbleLengths.length > 0
+    ? Math.min(19, bubbleLengths[Math.floor(random() * bubbleLengths.length)])
     : 1
 
   return {
     hasStyleData: stats.textMessages > 0,
-    typicalBubbleCount,
-    minBubbleCount: favorsBursts ? Math.max(2, typicalBubbleCount - 1) : 1,
-    maxBubbleCount: favorsBursts ? Math.min(6, typicalBubbleCount + 1) : 1,
+    targetBubbleCount: forceSingleBubble ? 1 : sampledBubbleCount,
     forceSingleBubble,
     avgLength: stats.lengthDistribution.avg,
     burstRatio: stats.bursts.burstRatio,
+    avgBubblesPerBurst: stats.bursts.avgBubblesPerBurst,
     periodPerThousand: stats.punctuation['句号'] || 0,
     commaPerThousand: stats.punctuation['逗号'] || 0
   }

@@ -50,27 +50,41 @@ describe('raw conversation style statistics', () => {
     expect(stats.punctuation['句号']).toBe(0)
   })
 
-  it('uses the real multi-bubble average as the ordinary reply default', () => {
-    const plan = createTurnStylePlan(variedHistory, '小林', '小周', '给我讲讲')
-    expect(plan.hasStyleData).toBe(true)
-    expect(plan.typicalBubbleCount).toBe(3)
-    expect(plan.minBubbleCount).toBe(2)
-    expect(plan.maxBubbleCount).toBe(4)
-    expect(plan.forceSingleBubble).toBe(false)
-    expect(plan.avgLength).toBeGreaterThan(0)
-    expect(plan.periodPerThousand).toBe(0)
+  it('samples single and multi-bubble turns directly from real historical groups', () => {
+    const two = createTurnStylePlan(variedHistory, '小林', '小周', '给我讲讲', () => 0)
+    const four = createTurnStylePlan(variedHistory, '小林', '小周', '给我讲讲', () => 0.5)
+    const single = createTurnStylePlan(variedHistory, '小林', '小周', '给我讲讲', () => 0.99)
+
+    expect(two.targetBubbleCount).toBe(2)
+    expect(four.targetBubbleCount).toBe(4)
+    expect(single.targetBubbleCount).toBe(1)
+    expect(four.hasStyleData).toBe(true)
+    expect(four.forceSingleBubble).toBe(false)
+    expect(four.avgLength).toBeGreaterThan(0)
+    expect(four.periodPerThousand).toBe(0)
   })
 
-  it('keeps simple greetings to one bubble without random sampling', () => {
-    const plan = createTurnStylePlan(history, '小林', '小周', '在吗')
-    expect(plan.typicalBubbleCount).toBe(2)
+  it('keeps simple greetings to one bubble regardless of the sampled group', () => {
+    const plan = createTurnStylePlan(variedHistory, '小林', '小周', '在吗', () => 0.5)
+    expect(plan.targetBubbleCount).toBe(1)
     expect(plan.forceSingleBubble).toBe(true)
+  })
+
+  it('keeps a rare real 19-bubble burst rare instead of deleting or normalizing it', () => {
+    const longHistory = [
+      ...Array.from({ length: 19 }, (_, index) => message(`long-${index}`, '小林', `第${index + 1}句`, index * 10)),
+      message('separator', '小周', '好', 200),
+      message('single', '小林', '来了', 210)
+    ]
+
+    expect(createTurnStylePlan(longHistory, '小林', '小周', '给我讲讲', () => 0).targetBubbleCount).toBe(19)
+    expect(createTurnStylePlan(longHistory, '小林', '小周', '给我讲讲', () => 0.99).targetBubbleCount).toBe(1)
   })
 
   it('does not invent a strong burst habit without multi-bubble evidence', () => {
     const singleHistory = [message('1', '小林', '我看看', 0)]
     const plan = createTurnStylePlan(singleHistory, '小林', '小周', '给我讲讲')
-    expect(plan.typicalBubbleCount).toBe(1)
+    expect(plan.targetBubbleCount).toBe(1)
     expect(plan.burstRatio).toBe(0)
     expect(plan.forceSingleBubble).toBe(false)
   })

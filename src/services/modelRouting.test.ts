@@ -301,10 +301,11 @@ describe('model request routing', () => {
     })
 
     const prompt = requestBody(fetchMock).messages[0].content
-    expect(prompt).toContain('日常连发数量通常在 2～3 个之间变化')
-    expect(prompt).toContain('本轮输出 2 个短气泡')
+    expect(prompt).toContain('连发时平均 2 个气泡')
+    expect(prompt).toContain('本轮从真实历史气泡组中抽到 2 个')
+    expect(prompt).toContain('因此输出 2 个短气泡')
     expect(prompt).toContain('用 1 个 ||| 连接')
-    expect(prompt).toContain('不能只回答一个关键词或一句话就结束')
+    expect(prompt).toContain('即使答案像“冬至啊”一样短')
     expect(prompt).toContain('原始聊天很少使用句号')
     expect(prompt).toContain('严格遵循！这是最重要的指令')
     expect(prompt).toContain('多用，不是偶尔')
@@ -340,8 +341,9 @@ describe('model request routing', () => {
     })
 
     const prompt = requestBody(fetchMock).messages[0].content
-    expect(prompt).toContain('日常连发数量通常在 2～4 个之间变化')
-    expect(prompt).toContain('本轮输出 4 个短气泡')
+    expect(prompt).toContain('连发时平均 3 个气泡')
+    expect(prompt).toContain('本轮从真实历史气泡组中抽到 4 个')
+    expect(prompt).toContain('因此输出 4 个短气泡')
     expect(prompt).toContain('用 3 个 ||| 连接')
     expect(prompt).toContain('即使答案像“冬至啊”一样短')
   })
