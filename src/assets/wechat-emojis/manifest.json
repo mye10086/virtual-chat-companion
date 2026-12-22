@@ -1,0 +1,797 @@
+[
+  {
+    "name": "微笑",
+    "file": "classic-0.gif",
+    "aliases": []
+  },
+  {
+    "name": "撇嘴",
+    "file": "classic-1.gif",
+    "aliases": []
+  },
+  {
+    "name": "色",
+    "file": "classic-2.gif",
+    "aliases": []
+  },
+  {
+    "name": "发呆",
+    "file": "classic-3.gif",
+    "aliases": []
+  },
+  {
+    "name": "得意",
+    "file": "classic-4.gif",
+    "aliases": []
+  },
+  {
+    "name": "流泪",
+    "file": "classic-5.gif",
+    "aliases": []
+  },
+  {
+    "name": "害羞",
+    "file": "classic-6.gif",
+    "aliases": []
+  },
+  {
+    "name": "闭嘴",
+    "file": "classic-7.gif",
+    "aliases": []
+  },
+  {
+    "name": "睡",
+    "file": "classic-8.gif",
+    "aliases": []
+  },
+  {
+    "name": "大哭",
+    "file": "classic-9.gif",
+    "aliases": []
+  },
+  {
+    "name": "尴尬",
+    "file": "classic-10.gif",
+    "aliases": []
+  },
+  {
+    "name": "发怒",
+    "file": "classic-11.gif",
+    "aliases": []
+  },
+  {
+    "name": "调皮",
+    "file": "classic-12.gif",
+    "aliases": []
+  },
+  {
+    "name": "呲牙",
+    "file": "classic-13.gif",
+    "aliases": []
+  },
+  {
+    "name": "惊讶",
+    "file": "classic-14.gif",
+    "aliases": []
+  },
+  {
+    "name": "难过",
+    "file": "classic-15.gif",
+    "aliases": []
+  },
+  {
+    "name": "酷",
+    "file": "classic-16.gif",
+    "aliases": []
+  },
+  {
+    "name": "冷汗",
+    "file": "classic-17.gif",
+    "aliases": []
+  },
+  {
+    "name": "抓狂",
+    "file": "classic-18.gif",
+    "aliases": []
+  },
+  {
+    "name": "吐",
+    "file": "classic-19.gif",
+    "aliases": []
+  },
+  {
+    "name": "偷笑",
+    "file": "classic-20.gif",
+    "aliases": []
+  },
+  {
+    "name": "愉快",
+    "file": "classic-21.gif",
+    "aliases": []
+  },
+  {
+    "name": "白眼",
+    "file": "classic-22.gif",
+    "aliases": []
+  },
+  {
+    "name": "傲慢",
+    "file": "classic-23.gif",
+    "aliases": []
+  },
+  {
+    "name": "饥饿",
+    "file": "classic-24.gif",
+    "aliases": []
+  },
+  {
+    "name": "困",
+    "file": "classic-25.gif",
+    "aliases": []
+  },
+  {
+    "name": "惊恐",
+    "file": "classic-26.gif",
+    "aliases": []
+  },
+  {
+    "name": "流汗",
+    "file": "classic-27.gif",
+    "aliases": []
+  },
+  {
+    "name": "憨笑",
+    "file": "classic-28.gif",
+    "aliases": []
+  },
+  {
+    "name": "悠闲",
+    "file": "classic-29.gif",
+    "aliases": []
+  },
+  {
+    "name": "奋斗",
+    "file": "classic-30.gif",
+    "aliases": []
+  },
+  {
+    "name": "咒骂",
+    "file": "classic-31.gif",
+    "aliases": []
+  },
+  {
+    "name": "疑问",
+    "file": "classic-32.gif",
+    "aliases": []
+  },
+  {
+    "name": "嘘",
+    "file": "classic-33.gif",
+    "aliases": []
+  },
+  {
+    "name": "晕",
+    "file": "classic-34.gif",
+    "aliases": []
+  },
+  {
+    "name": "疯了",
+    "file": "classic-35.gif",
+    "aliases": []
+  },
+  {
+    "name": "衰",
+    "file": "classic-36.gif",
+    "aliases": []
+  },
+  {
+    "name": "骷髅",
+    "file": "classic-37.gif",
+    "aliases": []
+  },
+  {
+    "name": "敲打",
+    "file": "classic-38.gif",
+    "aliases": []
+  },
+  {
+    "name": "再见",
+    "file": "new-smiley_39b.png",
+    "aliases": [
+      "Bye"
+    ]
+  },
+  {
+    "name": "擦汗",
+    "file": "classic-40.gif",
+    "aliases": []
+  },
+  {
+    "name": "抠鼻",
+    "file": "classic-41.gif",
+    "aliases": []
+  },
+  {
+    "name": "鼓掌",
+    "file": "classic-42.gif",
+    "aliases": []
+  },
+  {
+    "name": "糗大了",
+    "file": "classic-43.gif",
+    "aliases": []
+  },
+  {
+    "name": "坏笑",
+    "file": "classic-44.gif",
+    "aliases": []
+  },
+  {
+    "name": "左哼哼",
+    "file": "classic-45.gif",
+    "aliases": []
+  },
+  {
+    "name": "右哼哼",
+    "file": "classic-46.gif",
+    "aliases": []
+  },
+  {
+    "name": "哈欠",
+    "file": "classic-47.gif",
+    "aliases": []
+  },
+  {
+    "name": "鄙视",
+    "file": "classic-48.gif",
+    "aliases": []
+  },
+  {
+    "name": "委屈",
+    "file": "classic-49.gif",
+    "aliases": []
+  },
+  {
+    "name": "快哭了",
+    "file": "classic-50.gif",
+    "aliases": []
+  },
+  {
+    "name": "阴险",
+    "file": "classic-51.gif",
+    "aliases": []
+  },
+  {
+    "name": "亲亲",
+    "file": "classic-52.gif",
+    "aliases": []
+  },
+  {
+    "name": "吓",
+    "file": "classic-53.gif",
+    "aliases": []
+  },
+  {
+    "name": "可怜",
+    "file": "classic-54.gif",
+    "aliases": []
+  },
+  {
+    "name": "菜刀",
+    "file": "classic-55.gif",
+    "aliases": []
+  },
+  {
+    "name": "西瓜",
+    "file": "classic-56.gif",
+    "aliases": []
+  },
+  {
+    "name": "啤酒",
+    "file": "classic-57.gif",
+    "aliases": []
+  },
+  {
+    "name": "篮球",
+    "file": "classic-58.gif",
+    "aliases": []
+  },
+  {
+    "name": "乒乓",
+    "file": "classic-59.gif",
+    "aliases": []
+  },
+  {
+    "name": "咖啡",
+    "file": "classic-60.gif",
+    "aliases": []
+  },
+  {
+    "name": "饭",
+    "file": "classic-61.gif",
+    "aliases": []
+  },
+  {
+    "name": "猪头",
+    "file": "classic-62.gif",
+    "aliases": []
+  },
+  {
+    "name": "玫瑰",
+    "file": "classic-63.gif",
+    "aliases": []
+  },
+  {
+    "name": "凋谢",
+    "file": "classic-64.gif",
+    "aliases": []
+  },
+  {
+    "name": "示爱",
+    "file": "classic-65.gif",
+    "aliases": []
+  },
+  {
+    "name": "爱心",
+    "file": "classic-66.gif",
+    "aliases": []
+  },
+  {
+    "name": "心碎",
+    "file": "classic-67.gif",
+    "aliases": []
+  },
+  {
+    "name": "蛋糕",
+    "file": "classic-68.gif",
+    "aliases": []
+  },
+  {
+    "name": "闪电",
+    "file": "classic-69.gif",
+    "aliases": []
+  },
+  {
+    "name": "炸弹",
+    "file": "classic-70.gif",
+    "aliases": []
+  },
+  {
+    "name": "刀",
+    "file": "classic-71.gif",
+    "aliases": []
+  },
+  {
+    "name": "足球",
+    "file": "classic-72.gif",
+    "aliases": []
+  },
+  {
+    "name": "瓢虫",
+    "file": "classic-73.gif",
+    "aliases": []
+  },
+  {
+    "name": "便便",
+    "file": "classic-74.gif",
+    "aliases": []
+  },
+  {
+    "name": "月亮",
+    "file": "classic-75.gif",
+    "aliases": []
+  },
+  {
+    "name": "太阳",
+    "file": "classic-76.gif",
+    "aliases": []
+  },
+  {
+    "name": "礼物",
+    "file": "classic-77.gif",
+    "aliases": []
+  },
+  {
+    "name": "拥抱",
+    "file": "classic-78.gif",
+    "aliases": []
+  },
+  {
+    "name": "强",
+    "file": "classic-79.gif",
+    "aliases": []
+  },
+  {
+    "name": "弱",
+    "file": "classic-80.gif",
+    "aliases": []
+  },
+  {
+    "name": "握手",
+    "file": "classic-81.gif",
+    "aliases": []
+  },
+  {
+    "name": "胜利",
+    "file": "classic-82.gif",
+    "aliases": []
+  },
+  {
+    "name": "抱拳",
+    "file": "new-smiley_83b.png",
+    "aliases": [
+      "Salute"
+    ]
+  },
+  {
+    "name": "勾引",
+    "file": "classic-84.gif",
+    "aliases": []
+  },
+  {
+    "name": "拳头",
+    "file": "classic-85.gif",
+    "aliases": []
+  },
+  {
+    "name": "差劲",
+    "file": "classic-86.gif",
+    "aliases": []
+  },
+  {
+    "name": "爱你",
+    "file": "classic-87.gif",
+    "aliases": []
+  },
+  {
+    "name": "NO",
+    "file": "classic-88.gif",
+    "aliases": []
+  },
+  {
+    "name": "OK",
+    "file": "classic-89.gif",
+    "aliases": []
+  },
+  {
+    "name": "爱情",
+    "file": "classic-90.gif",
+    "aliases": []
+  },
+  {
+    "name": "飞吻",
+    "file": "classic-91.gif",
+    "aliases": []
+  },
+  {
+    "name": "跳跳",
+    "file": "classic-92.gif",
+    "aliases": []
+  },
+  {
+    "name": "发抖",
+    "file": "classic-93.gif",
+    "aliases": []
+  },
+  {
+    "name": "怄火",
+    "file": "classic-94.gif",
+    "aliases": []
+  },
+  {
+    "name": "转圈",
+    "file": "classic-95.gif",
+    "aliases": []
+  },
+  {
+    "name": "磕头",
+    "file": "classic-96.gif",
+    "aliases": []
+  },
+  {
+    "name": "回头",
+    "file": "classic-97.gif",
+    "aliases": []
+  },
+  {
+    "name": "跳绳",
+    "file": "classic-98.gif",
+    "aliases": []
+  },
+  {
+    "name": "挥手",
+    "file": "classic-99.gif",
+    "aliases": []
+  },
+  {
+    "name": "激动",
+    "file": "classic-100.gif",
+    "aliases": []
+  },
+  {
+    "name": "街舞",
+    "file": "classic-101.gif",
+    "aliases": []
+  },
+  {
+    "name": "献吻",
+    "file": "classic-102.gif",
+    "aliases": []
+  },
+  {
+    "name": "左太极",
+    "file": "classic-103.gif",
+    "aliases": []
+  },
+  {
+    "name": "右太极",
+    "file": "classic-104.gif",
+    "aliases": []
+  },
+  {
+    "name": "奸笑",
+    "file": "new-2_02.png",
+    "aliases": [
+      "Smirk"
+    ]
+  },
+  {
+    "name": "嘿哈",
+    "file": "new-2_04.png",
+    "aliases": [
+      "Hey"
+    ]
+  },
+  {
+    "name": "捂脸",
+    "file": "new-2_05.png",
+    "aliases": [
+      "Facepalm"
+    ]
+  },
+  {
+    "name": "机智",
+    "file": "new-2_06.png",
+    "aliases": [
+      "Smart"
+    ]
+  },
+  {
+    "name": "茶",
+    "file": "new-2_07.png",
+    "aliases": [
+      "Tea"
+    ]
+  },
+  {
+    "name": "红包",
+    "file": "new-2_09.png",
+    "aliases": [
+      "Packet"
+    ]
+  },
+  {
+    "name": "蜡烛",
+    "file": "new-2_10.png",
+    "aliases": [
+      "Candle"
+    ]
+  },
+  {
+    "name": "耶",
+    "file": "new-2_11.png",
+    "aliases": [
+      "Yeah!"
+    ]
+  },
+  {
+    "name": "皱眉",
+    "file": "new-2_12.png",
+    "aliases": [
+      "Concerned"
+    ]
+  },
+  {
+    "name": "鸡",
+    "file": "new-2_14.png",
+    "aliases": [
+      "Chick"
+    ]
+  },
+  {
+    "name": "福",
+    "file": "new-2_15.png",
+    "aliases": [
+      "Blessing"
+    ]
+  },
+  {
+    "name": "發",
+    "file": "new-2_16.png",
+    "aliases": [
+      "Rich"
+    ]
+  },
+  {
+    "name": "小狗",
+    "file": "new-2_17.png",
+    "aliases": [
+      "Pup"
+    ]
+  },
+  {
+    "name": "吃瓜",
+    "file": "new-Watermelon.png",
+    "aliases": [
+      "Onlooker"
+    ]
+  },
+  {
+    "name": "加油",
+    "file": "new-Addoil.png",
+    "aliases": [
+      "GoForIt"
+    ]
+  },
+  {
+    "name": "汗",
+    "file": "new-Sweat.png",
+    "aliases": [
+      "Sweats"
+    ]
+  },
+  {
+    "name": "Emm",
+    "file": "new-Cold.png",
+    "aliases": [
+      "Emm"
+    ]
+  },
+  {
+    "name": "社会社会",
+    "file": "new-Social.png",
+    "aliases": [
+      "Respect"
+    ]
+  },
+  {
+    "name": "旺柴",
+    "file": "new-Yellowdog.png",
+    "aliases": [
+      "Doge"
+    ]
+  },
+  {
+    "name": "好的",
+    "file": "new-NoProb.png",
+    "aliases": [
+      "NoProb"
+    ]
+  },
+  {
+    "name": "打脸",
+    "file": "new-Slap.png",
+    "aliases": [
+      "MyBad"
+    ]
+  },
+  {
+    "name": "加油加油",
+    "file": "new-KeepFighting.png",
+    "aliases": [
+      "KeepFighting"
+    ]
+  },
+  {
+    "name": "翻白眼",
+    "file": "new-Boring.png",
+    "aliases": [
+      "Boring"
+    ]
+  },
+  {
+    "name": "666",
+    "file": "new-666.png",
+    "aliases": [
+      "666"
+    ]
+  },
+  {
+    "name": "让我看看",
+    "file": "new-LetMeSee.png",
+    "aliases": [
+      "LetMeSee"
+    ]
+  },
+  {
+    "name": "叹气",
+    "file": "new-Sigh.png",
+    "aliases": [
+      "Sigh"
+    ]
+  },
+  {
+    "name": "苦涩",
+    "file": "new-Hurt.png",
+    "aliases": [
+      "Hurt"
+    ]
+  },
+  {
+    "name": "裂开",
+    "file": "new-Broken.png",
+    "aliases": [
+      "Broken"
+    ]
+  },
+  {
+    "name": "脸红",
+    "file": "new-Flushed.png",
+    "aliases": [
+      "Flushed"
+    ]
+  },
+  {
+    "name": "笑脸",
+    "file": "new-Happy.png",
+    "aliases": [
+      "Happy"
+    ]
+  },
+  {
+    "name": "破涕为笑",
+    "file": "new-Lol.png",
+    "aliases": [
+      "Lol"
+    ]
+  },
+  {
+    "name": "烟花",
+    "file": "new-Fireworks.png",
+    "aliases": [
+      "Fireworks"
+    ]
+  },
+  {
+    "name": "庆祝",
+    "file": "new-Party.png",
+    "aliases": [
+      "Party"
+    ]
+  },
+  {
+    "name": "恐惧",
+    "file": "new-Terror.png",
+    "aliases": [
+      "Terror"
+    ]
+  },
+  {
+    "name": "无语",
+    "file": "new-Duh.png",
+    "aliases": [
+      "Duh"
+    ]
+  },
+  {
+    "name": "生病",
+    "file": "new-Sick.png",
+    "aliases": [
+      "Sick"
+    ]
+  },
+  {
+    "name": "合十",
+    "file": "new-Worship.png",
+    "aliases": [
+      "Worship"
+    ]
+  },
+  {
+    "name": "爆竹",
+    "file": "new-Firecracker.png",
+    "aliases": [
+      "Firecracker"
+    ]
+  }
+]

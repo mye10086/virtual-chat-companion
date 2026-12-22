@@ -11,6 +11,8 @@ import { renderMarkdown } from '../services/markdown'
 import { getAliyunEmbeddingModel } from '../services/aliyun'
 import { BiographyService, formatBiography, parseBiographyText } from '../services/biography'
 import { isOfficialDeepSeekConfig } from '../services/deepseek'
+import { WECHAT_EMOJIS } from '../services/wechatEmojis'
+import WechatEmojiText from './WechatEmojiText'
 
 function toLocalFileUrl(filePath: string): string {
   return `local-file:///${filePath.replace(/\\/g, '/')}`
@@ -49,6 +51,7 @@ const REGENERATING_LABELS: Partial<Record<ProfileTab, string>> = {
 export default function ChatWindow({ activePerson, conversation, onSendMessage, emojis, isAiTyping, userAvatarPath, activeApiConfig, aliyunConfig, onUpdatePerson, onProactiveChat }: ChatWindowProps) {
   const [input, setInput] = useState('')
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
+  const [emojiPanelTab, setEmojiPanelTab] = useState<'wechat' | 'custom'>('wechat')
   const [qualityMode, setQualityMode] = useState<'fast' | 'deep' | 'extreme'>('deep')
   const [showProfilePanel, setShowProfilePanel] = useState(false)
   const [memoryChunks, setMemoryChunks] = useState<MemoryChunk[]>([])
@@ -171,6 +174,10 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
   const handleEmojiClick = (emoji: { id: string; path: string; filename: string }) => {
     onSendMessage(`[表情包: ${emoji.filename}]`, true, emoji.path)
     setShowEmojiPanel(false)
+  }
+
+  const handleWechatEmojiClick = (name: string) => {
+    setInput(previous => `${previous}[${name}]`)
   }
 
   const formatTime = (timestamp: string) => {
@@ -665,7 +672,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
               <div className="message-bubble-wrapper">
                 {msg.content && !msg.isImage && !msg.isEmoji && (
                   <div className={`message-bubble ${msg.role}`}>
-                    <p>{msg.content}</p>
+                    <p><WechatEmojiText text={msg.content} /></p>
                   </div>
                 )}
                 {msg.isEmoji && msg.emojiPath && (
@@ -707,10 +714,19 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
       </div>
 
       <div className="chat-input-area">
-        {showEmojiPanel && emojis.length > 0 && (
+        {showEmojiPanel && (
           <div className="emoji-panel">
             <div className="emoji-panel-header">
-              <span>表情包</span>
+              <div style={{ display: 'flex', gap: 12 }}>
+                <button
+                  onClick={() => setEmojiPanelTab('wechat')}
+                  style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', color: emojiPanelTab === 'wechat' ? '#07c160' : '#666', fontWeight: emojiPanelTab === 'wechat' ? 600 : 400 }}
+                >微信表情</button>
+                <button
+                  onClick={() => setEmojiPanelTab('custom')}
+                  style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', color: emojiPanelTab === 'custom' ? '#07c160' : '#666', fontWeight: emojiPanelTab === 'custom' ? 600 : 400 }}
+                >自定义表情包</button>
+              </div>
               <button onClick={() => setShowEmojiPanel(false)}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <line x1="18" y1="6" x2="6" y2="18" />
@@ -718,23 +734,40 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                 </svg>
               </button>
             </div>
-            <div className="emoji-grid">
-              {emojis.map(emoji => (
-                <div
-                  key={emoji.id}
-                  className="emoji-item"
-                  onClick={() => handleEmojiClick(emoji)}
-                >
-                  <img
-                    src={toLocalFileUrl(emoji.path)}
-                    alt={emoji.filename}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect fill="%23eee" width="60" height="60"/><text x="30" y="35" text-anchor="middle" fill="%23999" font-size="12">图片</text></svg>'
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
+            {emojiPanelTab === 'wechat' ? (
+              <div className="emoji-grid wechat-emoji-grid">
+                {WECHAT_EMOJIS.map(emoji => (
+                  <div
+                    key={emoji.name}
+                    className="emoji-item"
+                    title={emoji.name}
+                    onClick={() => handleWechatEmojiClick(emoji.name)}
+                  >
+                    <img src={emoji.src} alt={`[${emoji.name}]`} />
+                  </div>
+                ))}
+              </div>
+            ) : emojis.length > 0 ? (
+              <div className="emoji-grid">
+                {emojis.map(emoji => (
+                  <div
+                    key={emoji.id}
+                    className="emoji-item"
+                    onClick={() => handleEmojiClick(emoji)}
+                  >
+                    <img
+                      src={toLocalFileUrl(emoji.path)}
+                      alt={emoji.filename}
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect fill="%23eee" width="60" height="60"/><text x="30" y="35" text-anchor="middle" fill="%23999" font-size="12">图片</text></svg>'
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p style={{ margin: 0, padding: 24, textAlign: 'center', color: '#999', fontSize: 12 }}>聊天记录里还没有导入自定义表情包</p>
+            )}
           </div>
         )}
 

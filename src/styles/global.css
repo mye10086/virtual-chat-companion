@@ -523,6 +523,25 @@ body {
   display: block;
 }
 
+.wechat-emoji-grid {
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 4px;
+}
+
+.wechat-emoji-grid .emoji-item {
+  background: transparent;
+  padding: 5px;
+}
+
+.wechat-inline-emoji {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  vertical-align: -5px;
+  display: inline-block;
+  margin: 0 1px;
+}
+
 .chat-input-row {
   display: flex;
   align-items: flex-end;
