@@ -166,7 +166,7 @@ export class AiService {
     const bubbleInstruction = turnStylePlan.forceSingleBubble
       ? '对方只是简单打招呼或应答，本轮只输出 1 个气泡，不使用 |||。'
       : turnStylePlan.typicalBubbleCount > 1
-      ? `此人有明显的连发习惯，${Math.round(turnStylePlan.burstRatio * 100)}% 的历史消息组是连发。普通聊天默认输出约 ${turnStylePlan.typicalBubbleCount} 个短气泡，通常在 ${turnStylePlan.minBubbleCount}～${turnStylePlan.maxBubbleCount} 个之间，用 ||| 连接；不要默认只回一句。每个气泡分别承载自然的反应、补充或追问，不要把同一句话机械按标点切开。内容确实只需一句时才可以单句。`
+      ? `此人有明显的连发习惯，${Math.round(turnStylePlan.burstRatio * 100)}% 的历史消息组是连发。本轮必须输出 ${turnStylePlan.typicalBubbleCount} 个短气泡，用 ${turnStylePlan.typicalBubbleCount - 1} 个 ||| 连接，不能只回答一个关键词或一句话就结束。每个气泡分别承载自然的反应、补充或追问，不要把同一句话机械按标点切开，也不要编造没有依据的事实。即使答案像“冬至啊”一样短，也要自然接住话题并补充反应或反问。`
       : turnStylePlan.burstRatio > 0
       ? '此人偶尔会连发短句。根据当前内容自然决定是否用 ||| 连发，不要固定每轮一句，也不要为了凑数量硬拆。'
       : '根据当前内容自然决定气泡数量，没有连发依据时不要硬拆成多条。'
@@ -291,6 +291,17 @@ ${imageList}
     aiContent = await this.repairExpiredScheduleAnswer(
       latestUserMessage?.content || '', aiContent, person.name, url, apiKey, model
     )
+    if (!turnStylePlan.forceSingleBubble && turnStylePlan.typicalBubbleCount > 1) {
+      aiContent = await this.repairMissingBurst(
+        latestUserMessage?.content || '',
+        aiContent,
+        turnStylePlan.typicalBubbleCount,
+        person.name,
+        url,
+        apiKey,
+        model
+      )
+    }
     const resultMessages: any[] = []
     const parts = aiContent.split('|||').flatMap((p: string) => p.split(/\n+/)).map((p: string) => p.trim()).filter((p: string) => p.length > 0)
 
@@ -368,6 +379,50 @@ ${imageList}
     }
 
     return { messages: resultMessages }
+  }
+
+  private static async repairMissingBurst(
+    question: string,
+    draft: string,
+    bubbleCount: number,
+    personName: string,
+    url: string,
+    apiKey: string,
+    model: string
+  ): Promise<string> {
+    const draftBubbleCount = draft.split('|||').flatMap(part => part.split(/\n+/)).filter(part => part.trim()).length
+    if (draftBubbleCount >= bubbleCount) return draft
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{
+            role: 'system',
+            content: `你负责把"${personName}"的回复改成符合其连发习惯的多个微信气泡。普通回复必须恰好 ${bubbleCount} 个气泡，用 ||| 连接。保留草稿的核心意思和口语语气，可以补充自然的反应、承接或反问，但不得编造新的事实、行程或当前行为，不得解释修改过程。`
+          }, {
+            role: 'user',
+            content: `对方刚才说：${question}\n需要修正的草稿：${draft}\n请直接输出 ${bubbleCount} 个自然短气泡。`
+          }],
+          temperature: 0.7,
+          max_tokens: 500
+        }),
+        signal: AbortSignal.timeout(60000)
+      })
+      if (!response.ok) return draft
+      const data = await response.json()
+      const repaired = data.choices?.[0]?.message?.content?.trim() || ''
+      const repairedBubbleCount = repaired.split('|||').flatMap((part: string) => part.split(/\n+/)).filter((part: string) => part.trim()).length
+      return repairedBubbleCount >= 2 ? repaired : draft
+    } catch (err) {
+      console.warn('连发格式修正失败，保留原回复:', err)
+      return draft
+    }
   }
 
   private static async repairExpiredScheduleAnswer(

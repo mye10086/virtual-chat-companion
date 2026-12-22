@@ -300,9 +300,9 @@ describe('model request routing', () => {
     })
 
     const prompt = requestBody(fetchMock).messages[0].content
-    expect(prompt).toContain('普通聊天默认输出约 2 个短气泡')
-    expect(prompt).toContain('通常在 2～3 个之间')
-    expect(prompt).toContain('不要默认只回一句')
+    expect(prompt).toContain('本轮必须输出 2 个短气泡')
+    expect(prompt).toContain('用 1 个 ||| 连接')
+    expect(prompt).toContain('不能只回答一个关键词或一句话就结束')
     expect(prompt).toContain('原始聊天很少使用句号')
     expect(prompt).toContain('严格遵循！这是最重要的指令')
     expect(prompt).toContain('多用，不是偶尔')
@@ -337,9 +337,42 @@ describe('model request routing', () => {
     })
 
     const prompt = requestBody(fetchMock).messages[0].content
-    expect(prompt).toContain('普通聊天默认输出约 3 个短气泡')
-    expect(prompt).toContain('通常在 2～4 个之间')
-    expect(prompt).not.toContain('本轮必须输出')
+    expect(prompt).toContain('本轮必须输出 3 个短气泡')
+    expect(prompt).toContain('用 2 个 ||| 连接')
+    expect(prompt).toContain('即使答案像“冬至啊”一样短')
+  })
+
+  it('repairs a keyword-only answer into the person\'s normal three-bubble style', async () => {
+    const styledPerson: DigitalPerson = {
+      ...person,
+      userName: '小周',
+      chatHistory: [
+        { id: '1', senderName: '小林', content: '哈哈', timestamp: '1970-01-01T00:00:00.000Z', isImage: false, isEmoji: false },
+        { id: '2', senderName: '小林', content: '我看看', timestamp: '1970-01-01T00:00:10.000Z', isImage: false, isEmoji: false },
+        { id: '3', senderName: '小林', content: '马上来', timestamp: '1970-01-01T00:00:20.000Z', isImage: false, isEmoji: false },
+        { id: '4', senderName: '小周', content: '好', timestamp: '1970-01-01T00:00:30.000Z', isImage: false, isEmoji: false }
+      ]
+    }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(completion('冬至啊'))
+      .mockResolvedValueOnce(completion('冬至啊|||今天冬至呢|||你吃饺子没'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(AiService.chat(styledPerson, [{
+      id: 'question', role: 'user', content: '知道今天什么日子吗', timestamp: '2026-12-22T03:00:00.000Z'
+    }], aliyunConfig)).resolves.toEqual({
+      messages: [
+        { text: '冬至啊', emoji: undefined, image: undefined },
+        { text: '今天冬至呢', emoji: undefined, image: undefined },
+        { text: '你吃饺子没', emoji: undefined, image: undefined }
+      ]
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const repairBody = requestBody(fetchMock, 1)
+    expect(repairBody.messages[0].content).toContain('普通回复必须恰好 3 个气泡')
+    expect(repairBody.messages[0].content).toContain('不得编造新的事实')
+    expect(repairBody.messages[1].content).toContain('需要修正的草稿：冬至啊')
   })
 
   it('uses the same Aliyun role model for proactive chat', async () => {
