@@ -35,6 +35,15 @@ interface ChatWindowProps {
 
 type ProfileTab = 'overview' | 'bio' | 'facts' | 'style' | 'user' | 'rag' | 'image'
 
+const REGENERATING_LABELS: Partial<Record<ProfileTab, string>> = {
+  bio: '正在整理人物小传...',
+  facts: '正在分析事实档案...',
+  style: '正在分析说话风格...',
+  user: '正在分析关于你...',
+  rag: '正在构建记忆索引...',
+  image: '正在识别图片...'
+}
+
 export default function ChatWindow({ activePerson, conversation, onSendMessage, emojis, isAiTyping, userAvatarPath, activeApiConfig, aliyunConfig, onUpdatePerson, onProactiveChat }: ChatWindowProps) {
   const [input, setInput] = useState('')
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
@@ -834,7 +843,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
             {regenerating ? (
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
                 <div className="loading-spinner" />
-                <p>{activeTab === 'bio' ? '正在整理人物小传...' : activeTab === 'facts' ? '正在分析事实档案...' : '正在分析说话风格...'}</p>
+                <p>{REGENERATING_LABELS[activeTab] || '正在处理...'}</p>
                 <p style={{ color: '#666', fontSize: 13, minHeight: 20 }}>{progressLabel}</p>
                 {stageElapsedSeconds > 0 && (
                   <p style={{ color: '#999', fontSize: 12, margin: 0 }}>
