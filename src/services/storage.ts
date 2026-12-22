@@ -175,11 +175,14 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
   }
 
   const aliyunDefaults = getDefaultAliyunConfig()
+  const savedChatModel = settings.aliyunConfig?.chatModel?.trim()
   const savedEmbeddingModel = settings.aliyunConfig?.embeddingModel?.trim()
   const aliyunConfig = {
     apiKey: settings.aliyunConfig?.apiKey || '',
     endpoint: settings.aliyunConfig?.endpoint || aliyunDefaults.endpoint,
-    chatModel: settings.aliyunConfig?.chatModel?.trim() || aliyunDefaults.chatModel,
+    chatModel: !savedChatModel || savedChatModel === 'qwen-plus-character'
+      ? aliyunDefaults.chatModel
+      : savedChatModel,
     embeddingModel: !savedEmbeddingModel || savedEmbeddingModel === 'text-embedding-v4'
       ? DEFAULT_EMBEDDING_MODEL
       : savedEmbeddingModel

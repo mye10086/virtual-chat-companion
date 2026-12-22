@@ -235,9 +235,9 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
                 type="text"
                 value={aliyunConfig.chatModel || ''}
                 onChange={(e) => setAliyunConfig({ ...aliyunConfig, chatModel: e.target.value })}
-                placeholder="qwen-plus-character"
+                placeholder="qwen-plus-latest"
               />
-              <span className="form-hint">用于实时聊天和主动聊天，默认 qwen-plus-character</span>
+              <span className="form-hint">用于实时聊天和主动聊天，默认 qwen-plus-latest</span>
             </div>
             <div className="form-group">
               <label>Embedding 模型</label>
@@ -262,7 +262,7 @@ export default function SettingsPage({ settings, onSave }: SettingsPageProps) {
               <li>登录阿里云账号（没有的话先注册，需实名）</li>
               <li>在 API-KEY 管理页面创建新的 API Key</li>
               <li>回到这里粘贴到上面的阿里云 API Key 输入框</li>
-              <li>角色聊天默认使用 qwen-plus-character；图片识别已迁移到 DeepSeek</li>
+              <li>角色聊天默认使用 qwen-plus-latest；图片识别已迁移到 DeepSeek</li>
             </ol>
           </div>
         )}

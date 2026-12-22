@@ -1,7 +1,7 @@
 import { AliyunConfig } from '../types'
 
 const DEFAULT_ENDPOINT = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
-export const DEFAULT_CHAT_MODEL = 'qwen-plus-character'
+export const DEFAULT_CHAT_MODEL = 'qwen-plus-latest'
 export const DEFAULT_EMBEDDING_MODEL = 'qwen3.7-text-embedding'
 export const EMBEDDING_DIMENSIONS = 1024
 

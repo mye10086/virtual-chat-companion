@@ -8,7 +8,7 @@ import { AliyunService } from './aliyun'
 const aliyunConfig: AliyunConfig = {
   apiKey: 'synthetic-aliyun-key',
   endpoint: 'https://dashscope.example.com/compatible-mode/v1',
-  chatModel: 'qwen-plus-character',
+  chatModel: 'qwen-plus-latest',
   embeddingModel: 'qwen3.7-text-embedding'
 }
 
@@ -67,7 +67,7 @@ afterEach(() => {
 })
 
 describe('model request routing', () => {
-  it('uses the Aliyun key and qwen-plus-character for realtime chat', async () => {
+  it('uses the Aliyun key and qwen-plus-latest for realtime chat', async () => {
     const fetchMock = vi.fn().mockResolvedValue(completion('收到|||马上来'))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -78,7 +78,7 @@ describe('model request routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0][0]).toBe('https://dashscope.example.com/compatible-mode/v1/chat/completions')
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer synthetic-aliyun-key')
-    expect(requestBody(fetchMock).model).toBe('qwen-plus-character')
+    expect(requestBody(fetchMock).model).toBe('qwen-plus-latest')
   })
 
   it('grounds historical schedules in the current date and their original timestamps', async () => {
@@ -223,7 +223,7 @@ describe('model request routing', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(AiService.proactiveChat(person, [], aliyunConfig)).resolves.toBe('刚看到一家新店')
-    expect(requestBody(fetchMock).model).toBe('qwen-plus-character')
+    expect(requestBody(fetchMock).model).toBe('qwen-plus-latest')
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer synthetic-aliyun-key')
   })
 

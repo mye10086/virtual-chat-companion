@@ -57,10 +57,29 @@ describe('normalizeSettings', () => {
     expect(normalized.aliyunConfig).toMatchObject({
       apiKey: 'synthetic-aliyun-key',
       endpoint: 'https://dashscope.example.com/v1',
-      chatModel: 'qwen-plus-character',
+      chatModel: 'qwen-plus-latest',
       embeddingModel: 'qwen3.7-text-embedding'
     })
     expect(settings.apiConfigs[0].model).toBe('deepseek-chat')
+  })
+
+  it('migrates the character chat model while preserving a custom model', () => {
+    const settings: AppSettings = {
+      activeDigitalPersonId: null,
+      apiConfigs: [],
+      aliyunConfig: {
+        apiKey: 'synthetic-aliyun-key',
+        endpoint: 'https://dashscope.example.com/v1',
+        chatModel: 'qwen-plus-character',
+        embeddingModel: 'qwen3.7-text-embedding'
+      }
+    }
+
+    expect(normalizeSettings(settings).aliyunConfig?.chatModel).toBe('qwen-plus-latest')
+    expect(normalizeSettings({
+      ...settings,
+      aliyunConfig: { ...settings.aliyunConfig!, chatModel: 'custom-role-model' }
+    }).aliyunConfig?.chatModel).toBe('custom-role-model')
   })
 })
 
