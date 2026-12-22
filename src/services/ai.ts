@@ -115,6 +115,9 @@ export class AiService {
     const turnStylePlan = createTurnStylePlan(
       person.chatHistory, person.name, person.userName, latestUserMessage?.content || ''
     )
+    const targetBubbleCount = turnStylePlan.typicalBubbleCount > 1
+      ? turnStylePlan.minBubbleCount + Math.floor(Math.random() * (turnStylePlan.maxBubbleCount - turnStylePlan.minBubbleCount + 1))
+      : 1
 
     let ragBlock = ''
     const embeddingModel = getAliyunEmbeddingModel(config)
@@ -166,7 +169,7 @@ export class AiService {
     const bubbleInstruction = turnStylePlan.forceSingleBubble
       ? '对方只是简单打招呼或应答，本轮只输出 1 个气泡，不使用 |||。'
       : turnStylePlan.typicalBubbleCount > 1
-      ? `此人有明显的连发习惯，${Math.round(turnStylePlan.burstRatio * 100)}% 的历史消息组是连发。本轮必须输出 ${turnStylePlan.typicalBubbleCount} 个短气泡，用 ${turnStylePlan.typicalBubbleCount - 1} 个 ||| 连接，不能只回答一个关键词或一句话就结束。每个气泡分别承载自然的反应、补充或追问，不要把同一句话机械按标点切开，也不要编造没有依据的事实。即使答案像“冬至啊”一样短，也要自然接住话题并补充反应或反问。`
+      ? `此人有明显的连发习惯，${Math.round(turnStylePlan.burstRatio * 100)}% 的历史消息组是连发，日常连发数量通常在 ${turnStylePlan.minBubbleCount}～${turnStylePlan.maxBubbleCount} 个之间变化。本轮输出 ${targetBubbleCount} 个短气泡，用 ${targetBubbleCount - 1} 个 ||| 连接，不能只回答一个关键词或一句话就结束。每个气泡分别承载自然的反应、补充或追问，不要把同一句话机械按标点切开，也不要编造没有依据的事实。即使答案像“冬至啊”一样短，也要自然接住话题并补充反应或反问。`
       : turnStylePlan.burstRatio > 0
       ? '此人偶尔会连发短句。根据当前内容自然决定是否用 ||| 连发，不要固定每轮一句，也不要为了凑数量硬拆。'
       : '根据当前内容自然决定气泡数量，没有连发依据时不要硬拆成多条。'
@@ -295,7 +298,7 @@ ${imageList}
       aiContent = await this.repairMissingBurst(
         latestUserMessage?.content || '',
         aiContent,
-        turnStylePlan.typicalBubbleCount,
+        targetBubbleCount,
         person.name,
         url,
         apiKey,

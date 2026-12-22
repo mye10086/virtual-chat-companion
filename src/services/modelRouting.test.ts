@@ -283,6 +283,7 @@ describe('model request routing', () => {
       ],
       stylePersona: '【气泡习惯】有连发短句\n【标点习惯】句号很少'
     }
+    vi.spyOn(Math, 'random').mockReturnValue(0)
     const fetchMock = vi.fn().mockResolvedValue(completion('我看看。|||马上来。'))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -300,7 +301,8 @@ describe('model request routing', () => {
     })
 
     const prompt = requestBody(fetchMock).messages[0].content
-    expect(prompt).toContain('本轮必须输出 2 个短气泡')
+    expect(prompt).toContain('日常连发数量通常在 2～3 个之间变化')
+    expect(prompt).toContain('本轮输出 2 个短气泡')
     expect(prompt).toContain('用 1 个 ||| 连接')
     expect(prompt).toContain('不能只回答一个关键词或一句话就结束')
     expect(prompt).toContain('原始聊天很少使用句号')
@@ -322,6 +324,7 @@ describe('model request routing', () => {
         { id: '7', senderName: '小林', content: '别急', timestamp: '1970-01-01T00:01:00.000Z', isImage: false, isEmoji: false }
       ]
     }
+    vi.spyOn(Math, 'random').mockReturnValue(0.99)
     const fetchMock = vi.fn().mockResolvedValue(completion('哈哈|||我看看|||马上来|||别急'))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -337,8 +340,9 @@ describe('model request routing', () => {
     })
 
     const prompt = requestBody(fetchMock).messages[0].content
-    expect(prompt).toContain('本轮必须输出 3 个短气泡')
-    expect(prompt).toContain('用 2 个 ||| 连接')
+    expect(prompt).toContain('日常连发数量通常在 2～4 个之间变化')
+    expect(prompt).toContain('本轮输出 4 个短气泡')
+    expect(prompt).toContain('用 3 个 ||| 连接')
     expect(prompt).toContain('即使答案像“冬至啊”一样短')
   })
 
@@ -353,6 +357,7 @@ describe('model request routing', () => {
         { id: '4', senderName: '小周', content: '好', timestamp: '1970-01-01T00:00:30.000Z', isImage: false, isEmoji: false }
       ]
     }
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(completion('冬至啊'))
       .mockResolvedValueOnce(completion('冬至啊|||今天冬至呢|||你吃饺子没'))
