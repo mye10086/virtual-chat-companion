@@ -253,6 +253,7 @@ export interface TurnStylePlan {
   avgLength: number
   burstRatio: number
   avgBubblesPerBurst: number
+  sampleBursts: string[][]
   periodPerThousand: number
   commaPerThousand: number
 }
@@ -278,6 +279,7 @@ export function createTurnStylePlan(
     avgLength: stats.lengthDistribution.avg,
     burstRatio: stats.bursts.burstRatio,
     avgBubblesPerBurst: stats.bursts.avgBubblesPerBurst,
+    sampleBursts: stats.bursts.sampleBursts,
     periodPerThousand: stats.punctuation['句号'] || 0,
     commaPerThousand: stats.punctuation['逗号'] || 0
   }

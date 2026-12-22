@@ -164,6 +164,10 @@ export class AiService {
       ? `\n\n【${person.name}的说话风格档案 - 严格遵循！这是最重要的指令】\n${person.stylePersona.trim()}`
       : `\n\n【风格提示】请根据上方聊天样本学习此人的说话风格，不要按 AI 助手的默认习惯回复。`
 
+    const burstExamplesBlock = turnStylePlan.sampleBursts.length > 0
+      ? `\n\n【${person.name}的真实完整连发段 - 学习内容如何逐句推进】\n${turnStylePlan.sampleBursts.map((burst, index) => `${index + 1}. ${burst.join(' ||| ')}`).join('\n')}\n这些不是孤立句库，也不要照搬其中事实。学习它们如何先回应，再补充相关细节、感受或自然反问；如果此人以连发为主，普通聊天应优先模仿这种完整连发段，而不是一句就结束，但语义连贯始终优先。`
+      : ''
+
     const bubbleInstruction = turnStylePlan.forceSingleBubble
       ? '对方只是简单打招呼或应答，本轮只输出 1 个气泡，不使用 |||。'
       : targetBubbleCount === 1
@@ -203,7 +207,7 @@ ${sessionSummaryBlock}${pendingSessionBlock}
 
 以下是${person.name}的历史聊天记录样本（方括号内是原始记录日期；样本主要用于模仿语气，其中的计划必须按上述规则校准）：
 
-${styleSample}${styleBlock}${factsBlock}${currentStateBlock}${userBlock}${ragBlock}
+${styleSample}${styleBlock}${burstExamplesBlock}${factsBlock}${currentStateBlock}${userBlock}${ragBlock}
 
 【最重要的回复规则】
 - 你是真人在聊天，不是问答机器人。对方说"在吗"你可以只回"在"，对方分享事情你可以兴奋地连发几条，对方没营养的话你可以敷衍甚至不展开

@@ -308,6 +308,9 @@ describe('model request routing', () => {
     expect(prompt).toContain('答案本身很短时可以少发')
     expect(prompt).toContain('原始聊天很少使用句号')
     expect(prompt).toContain('严格遵循！这是最重要的指令')
+    expect(prompt).toContain('真实完整连发段 - 学习内容如何逐句推进')
+    expect(prompt).toContain('哈哈 ||| 笑死')
+    expect(prompt).toContain('这些不是孤立句库')
     expect(prompt).toContain('多用，不是偶尔')
   })
 
