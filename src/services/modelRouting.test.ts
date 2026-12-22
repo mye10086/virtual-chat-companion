@@ -145,6 +145,47 @@ describe('model request routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('uses compact biographies instead of duplicating detailed profiles', async () => {
+    const bioPerson: DigitalPerson = {
+      ...person,
+      userName: '小周',
+      factsProfile: '非常详细的人物事实清单和原始证据',
+      userPersona: '非常详细的用户事实清单',
+      personaBio: '小林性格随和，喜欢露营。',
+      userBio: '小周喜欢徒步，是小林的朋友。',
+      currentState: '两人目前保持联系。',
+      bioStatus: 'ready'
+    }
+    const fetchMock = vi.fn().mockResolvedValue(completion('知道啦'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await AiService.chat(bioPerson, [], aliyunConfig)
+
+    const prompt = requestBody(fetchMock).messages[0].content
+    expect(prompt).toContain('小林性格随和，喜欢露营。')
+    expect(prompt).toContain('小周喜欢徒步，是小林的朋友。')
+    expect(prompt).toContain('两人目前保持联系。')
+    expect(prompt).not.toContain('非常详细的人物事实清单和原始证据')
+    expect(prompt).not.toContain('非常详细的用户事实清单')
+  })
+
+  it('falls back to updated detailed profiles while a biography is pending', async () => {
+    const bioPerson: DigitalPerson = {
+      ...person,
+      factsProfile: '已经更新的详细事实',
+      personaBio: '尚未同步的旧小传',
+      bioStatus: 'pending'
+    }
+    const fetchMock = vi.fn().mockResolvedValue(completion('知道啦'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await AiService.chat(bioPerson, [], aliyunConfig)
+
+    const prompt = requestBody(fetchMock).messages[0].content
+    expect(prompt).toContain('已经更新的详细事实')
+    expect(prompt).not.toContain('尚未同步的旧小传')
+  })
+
   it('uses the same Aliyun role model for proactive chat', async () => {
     const fetchMock = vi.fn().mockResolvedValue(completion('刚看到一家新店'))
     vi.stubGlobal('fetch', fetchMock)

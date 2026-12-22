@@ -79,11 +79,24 @@ export class AiService {
       }
     }
 
-    const factsBlock = (person.factsProfile && person.factsProfile.trim())
+    const bioReady = person.bioStatus === 'ready'
+    const personaBio = bioReady ? person.personaBio?.trim() : ''
+    const userBio = bioReady ? person.userBio?.trim() : ''
+    const currentState = bioReady ? person.currentState?.trim() : ''
+
+    const factsBlock = personaBio
+      ? `\n\n【${person.name}的人物小传 - 稳定人格与背景】\n${personaBio}\n\n这份小传只负责说明你是谁。具体旧事不要编造，有检索记忆时结合原始日期使用。`
+      : (person.factsProfile && person.factsProfile.trim())
       ? `\n\n【关于${person.name}的已知事实档案 - 必须结合记录日期和当前时间使用】\n${person.factsProfile.trim()}\n\n如果对方提到的事情你"档案里没有"也"样本里没出现过"，就如实说"我忘了"、"没印象"、"啥时候的事"，绝对不要瞎编出一个不存在的事实！`
       : ''
 
-    const userBlock = (person.userName && person.userPersona && person.userPersona.trim())
+    const currentStateBlock = currentState
+      ? `\n\n【当前状态与近期安排】\n${currentState}\n\n这里只记录当前有效状态；如果当前对话有双方最新确认的变化，以当前对话为准。`
+      : ''
+
+    const userBlock = userBio && person.userName
+      ? `\n\n【你正在和"${person.userName}"聊天 - 用户小传】\n${userBio}\n\n这就是你聊天的对象。具体旧事由相关历史记忆补充，不要为了填充细节而编造。`
+      : (person.userName && person.userPersona && person.userPersona.trim())
       ? `\n\n【你（${person.name}）正在和"${person.userName}"聊天 - 关于对方的已知事实】\n${person.userPersona.trim()}\n\n这就是你聊天的对象，TA 不是别人，是 ${person.userName}。回复时把对方当成 ${person.userName}，不要把 TA 和别人搞混。`
       : (person.userName ? `\n\n【你（${person.name}）正在和"${person.userName}"聊天】回复时把对方当成 ${person.userName}。` : '')
 
@@ -107,7 +120,7 @@ export class AiService {
 
 以下是${person.name}的历史聊天记录样本（方括号内是原始记录日期；样本主要用于模仿语气，其中的计划必须按上述规则校准）：
 
-${styleSample}${styleBlock}${factsBlock}${userBlock}${ragBlock}
+${styleSample}${styleBlock}${factsBlock}${currentStateBlock}${userBlock}${ragBlock}
 
 【最重要的回复规则】
 - 你是真人在聊天，不是问答机器人。对方说"在吗"你可以只回"在"，对方分享事情你可以兴奋地连发几条，对方没营养的话你可以敷衍甚至不展开

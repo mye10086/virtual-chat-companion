@@ -8,6 +8,7 @@ import { ImageDescService } from '../services/imageDesc'
 import { MemoryChunk } from '../services/chunking'
 import { renderMarkdown } from '../services/markdown'
 import { getAliyunEmbeddingModel } from '../services/aliyun'
+import { BiographyService, formatBiography } from '../services/biography'
 
 function toLocalFileUrl(filePath: string): string {
   return `local-file:///${filePath.replace(/\\/g, '/')}`
@@ -32,7 +33,7 @@ interface ChatWindowProps {
   onProactiveChat?: () => void
 }
 
-type ProfileTab = 'overview' | 'facts' | 'style' | 'user' | 'rag' | 'image'
+type ProfileTab = 'overview' | 'bio' | 'facts' | 'style' | 'user' | 'rag' | 'image'
 
 export default function ChatWindow({ activePerson, conversation, onSendMessage, emojis, isAiTyping, userAvatarPath, activeApiConfig, aliyunConfig, onUpdatePerson, onProactiveChat }: ChatWindowProps) {
   const [input, setInput] = useState('')
@@ -169,7 +170,9 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
     return fallback || '?'
   }
 
-  const currentProfileText = activeTab === 'facts'
+  const currentProfileText = activeTab === 'bio'
+    ? formatBiography(activePerson)
+    : activeTab === 'facts'
     ? (activePerson.factsProfile || '')
     : activeTab === 'style'
     ? (activePerson.stylePersona || '')
@@ -177,7 +180,9 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
     ? (activePerson.userPersona || '')
     : ''
 
-  const currentStatus = activeTab === 'facts'
+  const currentStatus = activeTab === 'bio'
+    ? activePerson.bioStatus
+    : activeTab === 'facts'
     ? activePerson.factsProfileStatus
     : activeTab === 'style'
     ? activePerson.stylePersonaStatus
@@ -189,7 +194,9 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
     ? activePerson.imageDescStatus
     : undefined
 
-  const currentError = activeTab === 'facts'
+  const currentError = activeTab === 'bio'
+    ? activePerson.bioError
+    : activeTab === 'facts'
     ? activePerson.factsProfileError
     : activeTab === 'style'
     ? activePerson.stylePersonaError
@@ -201,7 +208,9 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
     ? activePerson.imageDescError
     : undefined
 
-  const currentUpdatedAt = activeTab === 'facts'
+  const currentUpdatedAt = activeTab === 'bio'
+    ? activePerson.bioUpdatedAt
+    : activeTab === 'facts'
     ? activePerson.factsProfileUpdatedAt
     : activeTab === 'style'
     ? activePerson.stylePersonaUpdatedAt
@@ -215,7 +224,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
 
   const openPanel = (tab: ProfileTab) => {
     setActiveTab(tab)
-    const text = tab === 'facts' ? activePerson.factsProfile : tab === 'style' ? activePerson.stylePersona : tab === 'user' ? activePerson.userPersona : ''
+    const text = tab === 'bio' ? formatBiography(activePerson) : tab === 'facts' ? activePerson.factsProfile : tab === 'style' ? activePerson.stylePersona : tab === 'user' ? activePerson.userPersona : ''
     setDraft(text || '')
     setEditing(false)
     setShowProfilePanel(true)
@@ -224,7 +233,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
   const switchTab = (tab: ProfileTab) => {
     if (regenerating || editing) return
     setActiveTab(tab)
-    const text = tab === 'facts' ? activePerson.factsProfile : tab === 'style' ? activePerson.stylePersona : tab === 'user' ? activePerson.userPersona : ''
+    const text = tab === 'bio' ? formatBiography(activePerson) : tab === 'facts' ? activePerson.factsProfile : tab === 'style' ? activePerson.stylePersona : tab === 'user' ? activePerson.userPersona : ''
     setDraft(text || '')
   }
 
@@ -235,7 +244,8 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
         factsProfile: draft,
         factsData: undefined,
         factsProfileUpdatedAt: new Date().toISOString(),
-        factsProfileStatus: 'ready'
+        factsProfileStatus: 'ready',
+        bioStatus: 'pending'
       })
     } else if (activeTab === 'style') {
       onUpdatePerson({
@@ -249,7 +259,8 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
         ...activePerson,
         userPersona: draft,
         userPersonaUpdatedAt: new Date().toISOString(),
-        userPersonaStatus: 'ready'
+        userPersonaStatus: 'ready',
+        bioStatus: 'pending'
       })
     }
     setEditing(false)
@@ -268,7 +279,18 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
     const ac = new AbortController()
     abortControllerRef.current = ac
     try {
-      if (activeTab === 'facts') {
+      if (activeTab === 'bio') {
+        setProgressLabel('正在把详细档案整理成精简小传和当前状态...')
+        const result = await BiographyService.generate(activePerson, activeApiConfig!, ac.signal)
+        onUpdatePerson({
+          ...activePerson,
+          ...result,
+          bioUpdatedAt: new Date().toISOString(),
+          bioStatus: 'ready',
+          bioError: undefined
+        })
+        setDraft(formatBiography(result))
+      } else if (activeTab === 'facts') {
         const result = await FactsService.extract(
           activePerson.name,
           activePerson.chatHistory,
@@ -293,7 +315,8 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
           factsData: result.data,
           factsProfileUpdatedAt: new Date().toISOString(),
           factsProfileStatus: 'ready',
-          factsProfileError: undefined
+          factsProfileError: undefined,
+          bioStatus: 'pending'
         })
         setDraft(result.profile)
       } else if (activeTab === 'style') {
@@ -336,7 +359,8 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
           userPersona,
           userPersonaUpdatedAt: new Date().toISOString(),
           userPersonaStatus: 'ready',
-          userPersonaError: undefined
+          userPersonaError: undefined,
+          bioStatus: 'pending'
         })
         setDraft(userPersona)
       } else if (activeTab === 'rag') {
@@ -393,7 +417,10 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
       const errMsg = err instanceof Error ? err.message : '未知错误'
       const wasAborted = errMsg.includes('已取消') || errMsg.includes('aborted') || ac.signal.aborted
       const update: Partial<DigitalPerson> = {}
-      if (activeTab === 'facts') {
+      if (activeTab === 'bio') {
+        update.bioStatus = wasAborted ? activePerson.bioStatus : 'failed'
+        if (!wasAborted) update.bioError = errMsg
+      } else if (activeTab === 'facts') {
         update.factsProfileStatus = wasAborted ? activePerson.factsProfileStatus : 'failed'
         if (!wasAborted) update.factsProfileError = errMsg
       } else if (activeTab === 'style') {
@@ -451,7 +478,8 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
         userPersona: result,
         userPersonaUpdatedAt: new Date().toISOString(),
         userPersonaStatus: 'ready',
-        userPersonaError: undefined
+        userPersonaError: undefined,
+        bioStatus: 'pending'
       })
       setDraft(result)
     } catch (err) {
@@ -502,7 +530,8 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
         factsData: result.data,
         factsProfileUpdatedAt: new Date().toISOString(),
         factsProfileStatus: 'ready',
-        factsProfileError: undefined
+        factsProfileError: undefined,
+        bioStatus: 'pending'
       })
       setDraft(result.profile)
     } catch (err) {
@@ -555,7 +584,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
           >💬</button>
         )}
         <button
-          onClick={() => openPanel('facts')}
+          onClick={() => openPanel('bio')}
           title="人物档案"
           style={{
             marginLeft: 'auto',
@@ -743,9 +772,9 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
               </button>
             </div>
 
-            <div style={{ display: 'flex', borderBottom: '1px solid #eee', marginBottom: 16 }}>
-              {(['facts', 'style', 'user', 'rag', 'image'] as ProfileTab[]).map(tab => {
-                const label = tab === 'facts' ? '事实档案' : tab === 'style' ? '说话风格' : tab === 'user' ? '关于你' : tab === 'rag' ? '记忆库' : '图片识别'
+            <div style={{ display: 'flex', borderBottom: '1px solid #eee', marginBottom: 16, overflowX: 'auto', flexShrink: 0 }}>
+              {(['bio', 'facts', 'style', 'user', 'rag', 'image'] as ProfileTab[]).map(tab => {
+                const label = tab === 'bio' ? '人物小传' : tab === 'facts' ? '事实档案' : tab === 'style' ? '说话风格' : tab === 'user' ? '关于你' : tab === 'rag' ? '记忆库' : '图片识别'
                 const isActive = activeTab === tab
                 return (
                   <button
@@ -753,8 +782,9 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                     onClick={() => switchTab(tab)}
                     disabled={regenerating || editing}
                     style={{
-                      padding: '10px 16px',
+                      padding: '10px',
                       background: 'transparent',
+                      flex: '0 0 auto',
                       border: 'none',
                       borderBottom: isActive ? '2px solid #07c160' : '2px solid transparent',
                       color: isActive ? '#07c160' : '#666',
@@ -775,6 +805,12 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
               </p>
             )}
 
+            {activeTab === 'bio' && currentStatus === 'pending' && currentProfileText && (
+              <div style={{ background: '#fff7e6', border: '1px solid #ffd591', borderRadius: 6, padding: 10, marginBottom: 12, fontSize: 13, color: '#d46b08' }}>
+                详细档案已有更新，这份小传暂未用于聊天。请点击“重新生成小传”同步最新内容。
+              </div>
+            )}
+
             {currentStatus === 'failed' && currentError && (
               <div style={{ background: '#fef0f0', border: '1px solid #fbc4c4', borderRadius: 6, padding: 10, marginBottom: 12, fontSize: 13, color: '#c45656' }}>
                 生成失败: {currentError}
@@ -790,7 +826,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
             {regenerating ? (
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
                 <div className="loading-spinner" />
-                <p>{activeTab === 'facts' ? '正在分析事实档案...' : '正在分析说话风格...'}</p>
+                <p>{activeTab === 'bio' ? '正在整理人物小传...' : activeTab === 'facts' ? '正在分析事实档案...' : '正在分析说话风格...'}</p>
                 <p style={{ color: '#666', fontSize: 13, minHeight: 20 }}>{progressLabel}</p>
                 {stageElapsedSeconds > 0 && (
                   <p style={{ color: '#999', fontSize: 12, margin: 0 }}>
@@ -1053,7 +1089,8 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                   {currentProfileText ? (
                     <div dangerouslySetInnerHTML={{ __html: renderMarkdown(currentProfileText) }} />
                   ) : (
-                    activeTab === 'facts' ? '（暂无事实档案，点击下方"生成"按钮开始分析）'
+                    activeTab === 'bio' ? '（暂无人物小传。请先生成事实档案或“关于你”档案，再点击下方“生成”；详细事实会继续保留，具体旧事仍由记忆检索提供。）'
+                    : activeTab === 'facts' ? '（暂无事实档案，点击下方"生成"按钮开始分析）'
                     : activeTab === 'style' ? '（暂无风格档案，点击下方"生成"按钮开始分析）'
                     : activeTab === 'user' ? (activePerson.userName
                         ? `（暂无关于"${activePerson.userName}"的档案，点击下方"生成"按钮开始分析）`
@@ -1088,15 +1125,17 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
-                  <button
-                    onClick={() => {
-                      setDraft(currentProfileText)
-                      setEditing(true)
-                    }}
-                    style={{ padding: '8px 16px', border: '1px solid #ddd', background: '#fff', borderRadius: 6, cursor: 'pointer' }}
-                  >
-                    手动编辑
-                  </button>
+                  {activeTab !== 'bio' && (
+                    <button
+                      onClick={() => {
+                        setDraft(currentProfileText)
+                        setEditing(true)
+                      }}
+                      style={{ padding: '8px 16px', border: '1px solid #ddd', background: '#fff', borderRadius: 6, cursor: 'pointer' }}
+                    >
+                      手动编辑
+                    </button>
+                  )}
                   {(activeTab === 'facts' || activeTab === 'user') && (
                     <>
                       <span style={{ fontSize: 11, color: '#bbb' }}>精度</span>
@@ -1164,7 +1203,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                     }}
                     title={activeApiConfig?.apiKey ? '' : '请先在设置中配置 API Key'}
                   >
-                    {currentProfileText ? '重新生成' : '生成'}
+                    {activeTab === 'bio' ? (currentProfileText ? '重新生成小传' : '生成小传') : currentProfileText ? '重新生成' : '生成'}
                   </button>
                 </div>
               </>
