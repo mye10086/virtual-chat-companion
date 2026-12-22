@@ -12,6 +12,13 @@ function localDateTime(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+const UNRESOLVED_RELATIVE_DATE = /今年|明年|后年|去年|前年|本月|下月|上月|这周|本周|下周|上周|今天|今晚|明天|昨天|前天|后天/
+
+function removeUnresolvedRelativeDates(text: string): string {
+  const sentences = text.match(/[^。！？!?；;\n]+[。！？!?；;]?/g) || []
+  return sentences.filter(sentence => !UNRESOLVED_RELATIVE_DATE.test(sentence)).join('').trim()
+}
+
 function parseBiographyResponse(content: string): BiographyResult {
   const trimmed = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
   const start = trimmed.indexOf('{')
@@ -30,7 +37,7 @@ function parseBiographyResponse(content: string): BiographyResult {
   const result = {
     personaBio: typeof raw.personaBio === 'string' ? raw.personaBio.trim() : '',
     userBio: typeof raw.userBio === 'string' ? raw.userBio.trim() : '',
-    currentState: typeof raw.currentState === 'string' ? raw.currentState.trim() : ''
+    currentState: typeof raw.currentState === 'string' ? removeUnresolvedRelativeDates(raw.currentState) : ''
   }
   if (!result.personaBio && !result.userBio) throw new Error('小传生成失败：没有生成可用内容')
   return result
@@ -71,7 +78,13 @@ export class BiographyService {
 - currentState 只写现在仍有效的关系、居住、工作/学习状态，以及明确尚未过期的近期安排；不超过 200 字，没有则返回空字符串。
 - 删除重复事实、一次性琐事、原文证据、消息编号和已经过期的安排。不要为了显得详细而罗列日期。
 - 不得推测或编造档案中没有的信息。存在矛盾时采用日期最新的明确说法；无法判断就省略。
-- 小传负责稳定人格，具体旧事留给记忆检索，不要把人物小传重新写成事实清单。`
+- 小传负责稳定人格，具体旧事留给记忆检索，不要把人物小传重新写成事实清单。
+
+【时间归一化——必须执行】
+- 用户消息会提供当前时间。档案方括号内的是记录日期；记录里的“今年、明年、去年、明天、下周”等相对日期，必须以该记录日期为锚点先换算成绝对日期，绝不能以当前时间重新解释。
+- 例如：2025 年记录“明年出国”，目标是 2026 年。若当前时间已经是 2026 年 12 月，且没有后续确认，不得把它写成“正在准备明年出国”，也不能擅自改成 2027 年；currentState 中直接省略这项旧计划。
+- currentState 不得保留“今年、明年、去年、明天、下周”等未换算的相对日期。仍需保留的有效安排必须写绝对日期。
+- 计划日期已经过去且没有后续消息时，只能说明它是一项旧计划，不能推断计划已经实现、取消或仍然有效；小传和 currentState 都省略这项安排，原始事实仍留给记忆检索。`
 
     const user = `【当前时间】${localDateTime(new Date())}
 【数字人】${person.name}

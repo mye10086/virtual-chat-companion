@@ -44,6 +44,37 @@ describe('character biography', () => {
     expect(body.messages[1].content).toContain('喜欢徒步')
   })
 
+  it('resolves relative plans from their source date and drops unresolved current-state sentences', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 22, 12, 0))
+    const datedPerson: DigitalPerson = {
+      ...person,
+      factsProfile: '【重要事件】\n- [2025-03-01] 说明年准备出国'
+    }
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: JSON.stringify({
+        personaBio: '小林性格随和。',
+        userBio: '小周喜欢徒步。',
+        currentState: '小林正在准备明年出国。两人目前保持联系。'
+      }) } }] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(BiographyService.generate(datedPerson, config)).resolves.toEqual({
+      personaBio: '小林性格随和。',
+      userBio: '小周喜欢徒步。',
+      currentState: '两人目前保持联系。'
+    })
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.messages[0].content).toContain('以该记录日期为锚点')
+    expect(body.messages[0].content).toContain('目标是 2026 年')
+    expect(body.messages[0].content).toContain('也不能擅自改成 2027 年')
+    expect(body.messages[1].content).toContain('2026-12-22 12:00')
+    expect(body.messages[1].content).toContain('[2025-03-01] 说明年准备出国')
+  })
+
   it('formats the three sections for display', () => {
     expect(formatBiography({
       personaBio: '人物内容', userBio: '用户内容', currentState: '当前内容'
