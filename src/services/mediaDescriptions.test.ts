@@ -105,6 +105,18 @@ describe('media description failure handling', () => {
 
 
 describe('image description cache versions', () => {
+  it('loads existing descriptions for the selected person', async () => {
+    const readJson = vi.spyOn(window.electronAPI, 'readJson').mockResolvedValue(JSON.stringify([{
+      imagePath: '/images/one.png',
+      description: '一只橘猫',
+      context: '',
+      version: 2
+    }]))
+
+    await expect(ImageDescService.loadForPerson('person')).resolves.toHaveLength(1)
+    expect(readJson).toHaveBeenCalledWith('/data/image-descriptions/person.json')
+  })
+
   it('reprocesses legacy descriptions instead of treating them as current results', async () => {
     vi.spyOn(window.electronAPI, 'readJson').mockResolvedValue(JSON.stringify([{
       imagePath: '/images/one.png',

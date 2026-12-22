@@ -86,6 +86,10 @@ export class ImageDescService {
     return results
   }
 
+  static async loadForPerson(personId: string): Promise<ImageDescription[]> {
+    return this.loadCache(await this.getCachePath(personId))
+  }
+
   private static async getCachePath(personId: string): Promise<string> {
     const base = await window.electronAPI.getAppDataPath()
     return `${base}/image-descriptions/${personId}.json`

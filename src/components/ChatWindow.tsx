@@ -4,7 +4,8 @@ import { FactsService } from '../services/facts'
 import { StyleService } from '../services/style'
 import { RagService } from '../services/rag'
 import { UserPersonaService } from '../services/userPersona'
-import { ImageDescService } from '../services/imageDesc'
+import { ImageDescService, ImageDescription } from '../services/imageDesc'
+import { summarizeImageCategories } from '../services/imageCategories'
 import { MemoryChunk } from '../services/chunking'
 import { renderMarkdown } from '../services/markdown'
 import { getAliyunEmbeddingModel } from '../services/aliyun'
@@ -55,6 +56,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
   const [memorySearching, setMemorySearching] = useState(false)
   const [memorySearchResults, setMemorySearchResults] = useState<Array<{ chunk: MemoryChunk; score: number }> | null>(null)
   const [memoryPage, setMemoryPage] = useState(0)
+  const [imageDescriptions, setImageDescriptions] = useState<ImageDescription[]>([])
   const [activeTab, setActiveTab] = useState<ProfileTab>('overview')
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -65,6 +67,7 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
   const abortControllerRef = useRef<AbortController | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const currentEmbeddingModel = getAliyunEmbeddingModel(aliyunConfig)
+  const imageCategoryCounts = summarizeImageCategories(imageDescriptions)
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -91,6 +94,22 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
       setMemoryQuery('')
     }
   }, [showProfilePanel, activeTab, activePerson?.id, activePerson?.ragIndexedAt])
+
+  useEffect(() => {
+    if (!showProfilePanel || activeTab !== 'image' || !activePerson) {
+      setImageDescriptions([])
+      return
+    }
+    let cancelled = false
+    ImageDescService.loadForPerson(activePerson.id)
+      .then(descriptions => {
+        if (!cancelled) setImageDescriptions(descriptions)
+      })
+      .catch(() => {
+        if (!cancelled) setImageDescriptions([])
+      })
+    return () => { cancelled = true }
+  }, [showProfilePanel, activeTab, activePerson?.id, activePerson?.imageDescUpdatedAt])
 
   const handleMemorySearch = async () => {
     if (!activePerson || !aliyunConfig?.apiKey || !memoryQuery.trim()) return
@@ -1065,6 +1084,20 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                       <div style={{ fontSize: 24, color: '#07c160', fontWeight: 600 }}>
                         {activePerson.imageDescCount} 张图片已识别
                       </div>
+                      {imageCategoryCounts.length > 0 && (
+                        <div style={{ marginTop: 16 }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                            {imageCategoryCounts.map(({ category, count }) => (
+                              <span key={category} style={{ padding: '4px 10px', background: '#fff', border: '1px solid #e5e5e5', borderRadius: 12, fontSize: 12 }}>
+                                {category} {count} 张
+                              </span>
+                            ))}
+                          </div>
+                          <p style={{ color: '#999', fontSize: 11, marginTop: 8, marginBottom: 0 }}>
+                            按识别描述自动归类，每张图片计入一个主要类别
+                          </p>
+                        </div>
+                      )}
                       <p style={{ marginTop: 12, color: '#666' }}>
                         AI 知道每张图的内容（一只橘猫、一份外卖等），聊天时根据话题选合适的图发送。
                       </p>
