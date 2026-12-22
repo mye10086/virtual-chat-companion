@@ -6,6 +6,7 @@ export interface ImageDescription {
   imagePath: string
   description: string
   context: string
+  version: number
 }
 
 export interface ImageDescProgress {
@@ -15,6 +16,8 @@ export interface ImageDescProgress {
 }
 
 const IMAGE_CONCURRENCY = 3
+// 识别规则升级后，旧缓存必须重做，避免错误视觉描述继续参与选图。
+const IMAGE_DESCRIPTION_VERSION = 2
 
 export class ImageDescService {
   static async buildDescriptions(
@@ -26,14 +29,21 @@ export class ImageDescService {
   ): Promise<ImageDescription[]> {
     if (signal?.aborted) throw new Error('已取消')
 
-    const imageMessages = history.filter(m => m.isImage && m.imagePath)
+    const imageMessages = [...new Map(
+      history.filter(m => m.isImage && m.imagePath).map(m => [m.imagePath!, m])
+    ).values()]
     if (imageMessages.length === 0) return []
 
     const cachePath = await this.getCachePath(personId)
-    const existing = await this.loadCache(cachePath)
-    const existingMap = new Map(existing.map(d => [d.imagePath, d]))
+    const cached = await this.loadCache(cachePath)
+    const existingMap = new Map(
+      cached.filter(d => d.version === IMAGE_DESCRIPTION_VERSION).map(d => [d.imagePath, d])
+    )
 
-    const results: ImageDescription[] = [...existing]
+    const results: ImageDescription[] = imageMessages.flatMap(m => {
+      const existing = existingMap.get(m.imagePath!)
+      return existing ? [existing] : []
+    })
     const toProcess = imageMessages.filter(m => !existingMap.has(m.imagePath!))
 
     if (toProcess.length === 0) {
@@ -57,7 +67,8 @@ export class ImageDescService {
         results.push({
           imagePath: msg.imagePath!,
           description,
-          context: msg.imageContext || ''
+          context: msg.imageContext || '',
+          version: IMAGE_DESCRIPTION_VERSION
         })
         return description
       },

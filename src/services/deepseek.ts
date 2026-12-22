@@ -33,10 +33,12 @@ export class DeepSeekService {
     const apiUrl = config.apiUrl?.replace(/\/+$/, '')
     if (!apiUrl) throw new Error('未配置 DeepSeek API 地址')
 
+    const recognitionRules = '请根据图片实际可见的内容，用一句中文描述主体、动作和场景。先判断图片类型；如果是聊天、网页或界面截图，必须明确写“截图”。不要根据聊天上下文猜测画面，也不要编造看不清的细节。不要加开场白。'
     const userText = contextHint
-      ? `请用一句中文描述这张图片的内容（不要加“这是一张图片”之类的废话，直接描述）。聊天上下文：“${contextHint}”`
-      : '请用一句中文描述这张图片的内容（不要加“这是一张图片”之类的废话，直接描述）。'
+      ? `${recognitionRules}\n聊天上下文（仅辅助，不是图片内容）：“${contextHint}”`
+      : recognitionRules
 
+    const official = isOfficialDeepSeekConfig(config)
     const response = await fetch(`${apiUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -44,15 +46,17 @@ export class DeepSeekService {
         'Authorization': `Bearer ${config.apiKey.trim()}`
       },
       body: JSON.stringify({
-        model: config.model || DEFAULT_DEEPSEEK_MODEL,
+        // 官方图像理解使用 deepseek-flash；卡片模型可能是文本专用的 v4-pro。
+        model: official ? DEFAULT_DEEPSEEK_MODEL : (config.model || DEFAULT_DEEPSEEK_MODEL),
         messages: [{
           role: 'user',
           content: [
-            { type: 'image_url', image_url: { url: imageDataUrl } },
+            { type: 'image_url', image_url: { url: imageDataUrl, ...(official ? { detail: 'original' } : {}) } },
             { type: 'text', text: userText }
           ]
         }],
-        max_tokens: 150,
+        // 部分兼容接口会把 reasoning_tokens 也计入此额度，150 可能只剩空回复。
+        max_tokens: 400,
         ...getDeepSeekThinkingParams(config, 'disabled')
       }),
       signal

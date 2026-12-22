@@ -102,3 +102,42 @@ describe('media description failure handling', () => {
     expect(saveJson).toHaveBeenCalledTimes(1)
   })
 })
+
+
+describe('image description cache versions', () => {
+  it('reprocesses legacy descriptions instead of treating them as current results', async () => {
+    vi.spyOn(window.electronAPI, 'readJson').mockResolvedValue(JSON.stringify([{
+      imagePath: '/images/one.png',
+      description: '旧版错误描述：一只猫',
+      context: ''
+    }]))
+    const describe = vi.spyOn(DeepSeekService, 'describeImage').mockResolvedValue('聊天软件界面截图')
+
+    await expect(ImageDescService.buildDescriptions(
+      'person', [imageMessage('one')], config
+    )).resolves.toEqual([{
+      imagePath: '/images/one.png',
+      description: '聊天软件界面截图',
+      context: '',
+      version: 2
+    }])
+    expect(describe).toHaveBeenCalledTimes(1)
+    expect(saveJson).toHaveBeenCalledTimes(1)
+  })
+
+  it('reuses descriptions produced by the current recognition rules', async () => {
+    vi.spyOn(window.electronAPI, 'readJson').mockResolvedValue(JSON.stringify([{
+      imagePath: '/images/one.png',
+      description: '一只橘猫趴在窗边',
+      context: '',
+      version: 2
+    }]))
+    const describe = vi.spyOn(DeepSeekService, 'describeImage')
+
+    await expect(ImageDescService.buildDescriptions(
+      'person', [imageMessage('one')], config
+    )).resolves.toHaveLength(1)
+    expect(describe).not.toHaveBeenCalled()
+    expect(saveJson).not.toHaveBeenCalled()
+  })
+})

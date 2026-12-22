@@ -9,6 +9,7 @@ import { MemoryChunk } from '../services/chunking'
 import { renderMarkdown } from '../services/markdown'
 import { getAliyunEmbeddingModel } from '../services/aliyun'
 import { BiographyService, formatBiography, parseBiographyText } from '../services/biography'
+import { isOfficialDeepSeekConfig } from '../services/deepseek'
 
 function toLocalFileUrl(filePath: string): string {
   return `local-file:///${filePath.replace(/\\/g, '/')}`
@@ -1068,7 +1069,9 @@ export default function ChatWindow({ activePerson, conversation, onSendMessage, 
                         AI 知道每张图的内容（一只橘猫、一份外卖等），聊天时根据话题选合适的图发送。
                       </p>
                       <p style={{ color: '#999', fontSize: 12, marginTop: 8 }}>
-                        识别引擎：DeepSeek {activeApiConfig?.model || 'deepseek-flash'}
+                        识别引擎：{activeApiConfig && isOfficialDeepSeekConfig(activeApiConfig)
+                          ? 'DeepSeek deepseek-flash（图片专用）'
+                          : `DeepSeek ${activeApiConfig?.model || 'deepseek-flash'}`}
                       </p>
                     </>
                   ) : (

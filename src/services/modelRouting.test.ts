@@ -334,15 +334,17 @@ describe('model request routing', () => {
     vi.stubGlobal('fetch', fetchMock)
     const imageDataUrl = 'data:image/png;base64,c3ludGhldGlj'
 
-    await expect(DeepSeekService.describeImage(deepSeekConfig, imageDataUrl, '聊到了宠物'))
+    await expect(DeepSeekService.describeImage({ ...deepSeekConfig, model: 'deepseek-v4-pro' }, imageDataUrl, '聊到了宠物'))
       .resolves.toBe('一只橘猫趴在窗边')
     const body = requestBody(fetchMock)
     expect(body.model).toBe('deepseek-flash')
+    expect(body.max_tokens).toBe(400)
     expect(body.thinking).toEqual({ type: 'disabled' })
-    expect(body.messages[0].content).toEqual([
-      { type: 'image_url', image_url: { url: imageDataUrl } },
-      { type: 'text', text: '请用一句中文描述这张图片的内容（不要加“这是一张图片”之类的废话，直接描述）。聊天上下文：“聊到了宠物”' }
-    ])
+    expect(body.messages[0].content[0]).toEqual({ type: 'image_url', image_url: { url: imageDataUrl, detail: 'original' } })
+    expect(body.messages[0].content[1].type).toBe('text')
+    expect(body.messages[0].content[1].text).toContain('根据图片实际可见的内容')
+    expect(body.messages[0].content[1].text).toContain('必须明确写“截图”')
+    expect(body.messages[0].content[1].text).toContain('聊天上下文（仅辅助，不是图片内容）：“聊到了宠物”')
   })
 
   it('requests 1024-dimensional qwen3.7 embeddings from Aliyun', async () => {
